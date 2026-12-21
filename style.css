@@ -1495,3 +1495,110 @@ header .crest,
     margin-top: 0.2em;
   }
 }
+
+/* Ball artwork editor */
+.ballSettings {
+  display: grid;
+  grid-template-columns: minmax(0, 40%) minmax(0, 1fr);
+  gap: clamp(12px, 3vw, 24px);
+}
+.ballStage {
+  display: grid;
+  place-items: center;
+  position: relative;
+  border-radius: 12px;
+  background: radial-gradient(ellipse at 34% 25%, #35765d, #104936 60%, #062f24);
+  box-shadow: inset 0 0 0 1px #073e31;
+}
+.ballStage::before {
+  content: '';
+  position: absolute;
+  inset: 5px;
+  border: 1px solid #f1d59169;
+  border-radius: 8px;
+}
+#ballPreview {
+  position: static;
+  width: 79%;
+  height: auto;
+  max-width: 160px;
+  filter: drop-shadow(3px 9px 7px #00160da1);
+}
+.ballControls {
+  align-self: center;
+  min-width: 0;
+}
+.ballActions {
+  display: flex;
+  gap: 7px;
+}
+.ballActions button {
+  padding: 6px 10px;
+}
+.ballActions .on {
+  flex: 1;
+}
+.ballControls small {
+  display: block;
+  color: #50665f;
+  margin-top: 3px;
+}
+.ballControls label {
+  padding: 6px 0;
+  min-height: 44px;
+}
+.ballControls label[for="ballSize"] {
+  border: 0;
+  padding-bottom: 0;
+  min-height: 31px;
+}
+#ballValue {
+  font-weight: bold;
+  font-variant-numeric: tabular-nums;
+}
+#ballSize {
+  display: block;
+  width: 100%;
+  padding: 0;
+  margin: 0;
+  accent-color: #086249;
+  touch-action: pan-y;
+}
+@media (max-width: 500px) {
+  .ballSettings {
+    grid-template-columns: 37% minmax(0, 1fr);
+    gap: 10px;
+  }
+  .ballActions button {
+    padding: 6px;
+    font-size: 15px;
+  }
+  #ballPreview {
+    width: 84%;
+  }
+}
+@media (orientation: landscape) and (max-height: 510px) {
+  .ballSettings {
+    grid-template-columns: 27% minmax(0, 1fr);
+    gap: 14px;
+  }
+  .ballControls {
+    display: grid;
+    grid-template-columns: 1.25fr 1fr;
+    gap: 0 12px;
+  }
+  .ballControls small {
+    display: none;
+  }
+  .ballControls label {
+    padding: 0;
+    border: none;
+  }
+  .ballControls label[for="ballSize"],
+  #ballSize {
+    grid-column: 1 / -1;
+  }
+  #ballPreview {
+    max-width: 102px;
+  }
+}

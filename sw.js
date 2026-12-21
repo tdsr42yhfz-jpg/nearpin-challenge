@@ -1,10 +1,11 @@
 const prefix = 'nearpin-' + self.registration.scope + '-',
-  version = prefix + '8'
+  version = prefix + '9'
 const files = [
   './',
   'index.html',
   'style.css',
   'game.js',
+  'ball.js',
   'year.js',
   'year.webp',
   'year-plain.webp',

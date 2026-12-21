@@ -99,6 +99,7 @@ function reset() {
   drag = null
   active = null
   const c = config
+  syncBallLogo()
   state = 'ready'
   $('intro').hidden = false
   $('result').hidden = true
@@ -386,7 +387,7 @@ function paint() {
   tee.addColorStop(1, '#83150c')
   g.fillStyle = tee
   g.fill(new Path2D('M-.32 .92Q-.08 1 -.07 1.26H.07Q.08 1 .32 .92Z'))
-  g.drawImage(sprite, -1, -1, 2, 2)
+  g.drawImage(printedBall(), -1, -1, 2, 2)
   g.restore()
 }
 function field(g, c, x, y, s, t, w, h) {
@@ -509,6 +510,7 @@ function spinRenderer(premium) {
       )
       g.drawImage(stamp, -8, -8, 16, 16)
     }
+    if (gameInk) printInk(g, gameInk, logoSize(config), m)
     return surface
   }
 }
@@ -978,7 +980,7 @@ function drawMap(r, hole) {
   g.shadowOffsetY = 6
   g.shadowBlur = 6
   g.drawImage(
-    config.premium === true ? festiveBall() : sprite,
+    printedBall(),
     x - (hole ? 12 : 17),
     y - (hole ? 12 : 17),
     hole ? 24 : 34,

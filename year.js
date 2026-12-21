@@ -123,7 +123,7 @@ function yearBall(x, y, r) {
     '#412a0c',
   ])
   g.fill(new Path2D('M-.35 .91Q-.08 1 -.06 1.24H.06Q.08 1 .35 .91Z'))
-  g.drawImage(festiveBall(), -1, -1, 2, 2)
+  g.drawImage(printedBall(), -1, -1, 2, 2)
   g.restore()
 }
 function yearField(g, c, x, y, s, t, w, h) {

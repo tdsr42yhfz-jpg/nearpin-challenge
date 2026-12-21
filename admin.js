@@ -90,7 +90,14 @@ function valid(c) {
   if (c.pin && !/^\d{4,8}$/.test(c.pin))
     return 'PINは数字4〜8桁で設定してください'
   if (c.start && c.end && c.end < c.start) return '開催期間が正しくありません'
-  for (const k of ['logo', 'background', 'cover'])
+  if (
+    ('ballSize' in c &&
+      (!Number.isInteger(c.ballSize) || c.ballSize < 15 || c.ballSize > 80)) ||
+    ('ballVisible' in c && typeof c.ballVisible !== 'boolean') ||
+    ('ballLogo' in c && typeof c.ballLogo !== 'string')
+  )
+    return 'ボール設定を確認してください'
+  for (const k of ['logo', 'background', 'cover', 'ballLogo'])
     if (
       c[k] &&
       !/^data:image\/(png|jpeg|webp);base64,[a-zA-Z0-9+/=]+$/.test(c[k])
@@ -300,6 +307,7 @@ function render(keep = false) {
     '</div><footer><div><span id="error"></span>' +
     (tab === 0 ? '<b id="sum"></b>' : '') +
     '</div><button class="primary" id="save" onclick="save()">設定を保存</button></footer></div>'
+  if (tab === 1) refreshBallPreview()
   if (tab === 2) report()
   if (stockSaving) $('panel').inert = true
   $('body').scrollTop = scroll || 0
@@ -398,6 +406,7 @@ function eventForm() {
   const f = fieldInput
   return (
     themeSelector(draft.premium === true) +
+    ballSettings() +
     '<h3>イベント情報</h3>' +
     f('title', 'イベント名', 0, 24) +
     f('sub', 'サブタイトル', 0, 36) +
@@ -426,9 +435,67 @@ function eventForm() {
       .join('')
   )
 }
+function ballSettings() {
+  const exists = !!draft.ballLogo
+  const size = logoSize(draft)
+  const disabled = exists ? '' : 'disabled'
+  return `<h3 id="ballHeading">ボール設定</h3>
+  <section class="ballSettings" aria-labelledby="ballHeading">
+    <div class="ballStage">
+      <canvas id="ballPreview" width="400" height="400" role="img" aria-label="ゴルフボールのプレビュー"></canvas>
+    </div>
+    <div class="ballControls">
+      <div class="ballActions">
+        <input id="ballFile" type="file" accept="image/png,image/jpeg,image/webp" hidden onchange="upload(this,'ballLogo')">
+        <button class="on" onclick="$('ballFile').click()" ${pending ? 'disabled' : ''}>${exists ? '画像を変更' : 'ロゴ画像を選択'}</button>
+        ${exists ? '<button class="danger" onclick="removeBallLogo()" ' + (pending ? 'disabled' : '') + '>削除</button>' : ''}
+      </div>
+      <small>PNG・JPEG・WebP</small>
+      <label>ロゴを表示<input id="ballVisible" type="checkbox" ${disabled} ${exists && draft.ballVisible !== false ? 'checked' : ''}
+        onchange="draft.ballVisible=this.checked;refreshBallPreview()"></label>
+      <label for="ballSize">ロゴサイズ<output id="ballValue" for="ballSize">${size}%</output></label>
+      <input id="ballSize" type="range" min="15" max="80" value="${size}" ${disabled}
+        oninput="draft.ballSize=+this.value;$('ballValue').value=this.value+'%';refreshBallPreview()">
+    </div>
+  </section>`
+}
+let previewFrame
+function refreshBallPreview() {
+  const canvas = $('ballPreview')
+  if (!canvas || !admin.open) return
+  draftInk = getInk(draft.ballLogo)
+  cancelAnimationFrame(previewFrame)
+  previewFrame = requestAnimationFrame(() => {
+    if (canvas !== $('ballPreview') || !admin.open) return
+    const g = canvas.getContext('2d')
+    g.clearRect(0, 0, 400, 400)
+    g.drawImage(printedBall(draft, draftInk), 0, 0, 400, 400)
+  })
+}
+function removeBallLogo() {
+  if (!confirm('ボールのロゴ画像を削除しますか？')) return
+  delete draft.ballLogo
+  delete draft.ballVisible
+  delete draft.ballSize
+  render(true)
+}
+admin.addEventListener('close', () => {
+  cancelAnimationFrame(previewFrame)
+  draftInk = undefined
+})
 async function upload(el, key) {
   const file = el.files[0]
   if (!file) return
+  const ball = key === 'ballLogo'
+  if (ball) {
+    el.value = ''
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      alert('PNG・JPEG・WebPの画像を選択してください')
+      return
+    }
+    for (const button of admin.querySelectorAll('.ballActions button'))
+      button.disabled = true
+  }
   pending++
   validate()
   const img = new Image(),
@@ -437,18 +504,26 @@ async function upload(el, key) {
   try {
     img.src = url
     await img.decode()
+    if (owner !== draft || !admin.open) return
     const c = document.createElement('canvas'),
-      k = Math.min(1, 1920 / Math.max(img.width, img.height))
-    c.width = img.width * k
-    c.height = img.height * k
+      k = Math.min(1, (ball ? 384 : 1920) / Math.max(img.width, img.height))
+    c.width = ball ? Math.max(1, Math.round(img.width * k)) : img.width * k
+    c.height = ball ? Math.max(1, Math.round(img.height * k)) : img.height * k
     c.getContext('2d').drawImage(img, 0, 0, c.width, c.height)
-    owner[key] = c.toDataURL('image/webp', 0.91)
+    if (ball) {
+      const png = c.toDataURL('image/png')
+      const webp = c.toDataURL('image/webp', 0.94)
+      owner[key] = png.length <= webp.length ? png : webp
+      owner.ballVisible = true
+      owner.ballSize = logoSize(owner)
+    } else owner[key] = c.toDataURL('image/webp', 0.91)
   } catch {
     alert('画像を読み込めませんでした')
   } finally {
     URL.revokeObjectURL(url)
     pending--
-    if (owner === draft) render(true)
+    if (admin.open && owner === draft) render(true)
+    else if (admin.open && $('save')) validate()
   }
 }
 let editor = -1,
