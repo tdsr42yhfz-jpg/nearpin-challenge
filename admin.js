@@ -4,7 +4,7 @@ let draft,
   filter = {},
   pending = 0
 const cal = $('calendar'),
-  labels = ['景品・在庫', 'イベント設定', '基本設定']
+  labels = ['景品・在庫管理', 'イベント設定', '基本設定']
 const btn = (name, fn, cls = '') =>
   '<button class="' + cls + '" onclick="' + fn + '">' + esc(name) + '</button>'
 const options = (list, selected) =>
@@ -189,11 +189,13 @@ function enter() {
   draft = structuredClone(config)
   editor = -1
   stockKey = ''
-  tab = 2
+  originalRows = draft.grades.slice()
+  tab = 0
   filter = { period: 0 }
   render()
 }
 function render(keep = false) {
+  cancelHold?.()
   if (!keep) {
     editor = -1
     stockKey = ''
@@ -201,7 +203,10 @@ function render(keep = false) {
   const scroll = keep ? $('body')?.scrollTop : 0
   admin.innerHTML =
     '<div id="panel"><div class="heading">管理者設定' +
+    '<div class="headingActions">' +
+    (tab === 0 ? btn('一括補充', 'refillAll()', 'refill') : '') +
     btn('閉じる', 'admin.close()') +
+    '</div>' +
     '</div><nav>' +
     labels
       .map((v, i) => btn(v, 'tab=' + i + ';render()', tab === i ? 'on' : ''))
@@ -212,6 +217,7 @@ function render(keep = false) {
     (tab === 0 ? '<b id="sum"></b>' : '') +
     '</div><button class="primary" id="save" onclick="save()">設定を保存</button></footer></div>'
   if (tab === 2) report()
+  if (stockSaving) $('panel').inert = true
   $('body').scrollTop = scroll || 0
   validate()
 }
@@ -451,9 +457,10 @@ function prizes() {
     '<div id="inventory" class="' +
     (draft.grades.length > 7 ? 'dense' : '') +
     '">' +
-    '<div id="stockHeaders" class="stockLine"><span>等級・景品</span><span>初期</span><span>当選済</span><span>残り</span><span></span></div>' +
-    draft.grades
-      .map((g, i) => {
+    '<div id="stockHeaders" class="stockLine"><span>等級・景品</span><span>初期</span><span>当選済</span><span>残り</span><span></span><span></span></div>' +
+    inventoryOrder(draft)
+      .map((i) => {
+        const g = draft.grades[i]
         const open = editor === i
         return (
           '<section class="tier" data-index="' +
@@ -463,11 +470,7 @@ function prizes() {
           '" data-status="' +
           stockStatus(g) +
           '">' +
-          '<button class="stockName grip" onpointerdown="hold(event,' +
-          i +
-          ')" aria-label="' +
-          esc(g.name) +
-          ' 長押しで移動"><b style="border-color:' +
+          '<div class="stockName"><b style="border-color:' +
           colors[g.color] +
           '">' +
           esc(g.name) +
@@ -475,7 +478,7 @@ function prizes() {
           g.balls +
           '球</b><span>' +
           esc(g.item) +
-          '</span></button>' +
+          '</span></div>' +
           stockControl(g, i, 'limit') +
           '<span class="won">' +
           g.won +
@@ -486,6 +489,13 @@ function prizes() {
             'toggleEditor(' + i + ')',
             'editBtn',
           ) +
+          '<button class="grip" aria-label="' +
+          esc(g.name) +
+          'を並び替え" title="長押しで並び替え" onpointerdown="hold(event,' +
+          i +
+          ')" onkeydown="if(event.key===&#39;ArrowUp&#39;||event.key===&#39;ArrowDown&#39;){event.preventDefault();shiftGrade(' +
+          i +
+          ',event.key===&#39;ArrowUp&#39;?-1:1)}">≡</button>' +
           '</div>' +
           (open
             ? '<div id="stockPanel">' +
@@ -560,8 +570,8 @@ function gradeEditor(g, i) {
         ? '上記以外'
         : i + ' 番目の距離枠') +
     '</b><div>' +
-    btn('↑', 'moveGrade(' + i + ',' + (i - 1) + ')') +
-    btn('↓', 'moveGrade(' + i + ',' + (i + 1) + ')') +
+    btn('↑', 'shiftGrade(' + i + ',-1)') +
+    btn('↓', 'shiftGrade(' + i + ',1)') +
     '</div></div>' +
     f('name', '等級名') +
     f('item', '景品名') +
@@ -608,6 +618,9 @@ function deleteGrade(i) {
     )
   )
     return
+  draft.stockOrder = inventoryOrder(draft)
+    .filter((k) => k !== i)
+    .map((k) => (k > i ? k - 1 : k))
   draft.grades.splice(i, 1)
   normalize()
   editor = -1
@@ -632,6 +645,10 @@ function normalize() {
 }
 function addGrade() {
   const a = draft.grades
+  const last = a.length - 1
+  const order = inventoryOrder(draft).map((i) => (i === last ? i + 1 : i))
+  order.splice(order.indexOf(last + 1), 0, last)
+  draft.stockOrder = order
   a.splice(-1, 0, {
     ...defaults.grades[4],
     name: '新等級' + a.length,
@@ -641,51 +658,227 @@ function addGrade() {
   editor = -1
   toggleEditor(a.length - 2)
 }
-function moveGrade(i, j) {
-  const a = draft.grades
-  if (i === j || !a[j]) return
-  editor = editor === i ? j : -1
-  const max = a.map((g) => g.max)
-  a.splice(j, 0, ...a.splice(i, 1))
-  a.forEach((g, k) => (g.max = max[k]))
-  render(true)
+// The game always uses grades in prize priority order. Only the inventory view
+// uses this optional permutation, including when loading pre-update backups.
+function inventoryOrder(c) {
+  const order = c.stockOrder,
+    n = c.grades.length
+  if (
+    Array.isArray(order) &&
+    order.length === n &&
+    new Set(order).size === n &&
+    order.every((i) => Number.isInteger(i) && i >= 0 && i < n)
+  )
+    return order.slice()
+  return c.grades.map((_, i) => i)
 }
+
+let originalRows,
+  stockSaving = false,
+  cancelHold = null
+async function saveInventory(next, rollback, refreshGame = false) {
+  stockSaving = true
+  render(true)
+  $('panel').inert = true
+  try {
+    await commit(next)
+  } catch (e) {
+    rollback()
+    render(true)
+    alert(e.message)
+    return
+  } finally {
+    stockSaving = false
+    $('panel').inert = false
+  }
+  if (refreshGame && state === 'empty') reset()
+}
+admin.addEventListener('cancel', (e) => {
+  if (stockSaving || cancelHold) {
+    e.preventDefault()
+    cancelHold?.()
+  }
+})
+admin.addEventListener('close', () => cancelHold?.())
+
+function refillAll() {
+  if (
+    stockSaving ||
+    cancelHold ||
+    !confirm('すべての景品を初期在庫数まで補充しますか？')
+  )
+    return
+  const next = structuredClone(config)
+  const prior = []
+  for (const g of draft.grades) {
+    if (!g.limited) continue
+    prior.push([g, g.extra, g.removed])
+    // Remaining = limit + extra - removed - won. Do not reset wins.
+    g.extra = g.won
+    g.removed = 0
+    const saved = next.grades[originalRows.indexOf(g)]
+    if (saved?.limited) {
+      saved.extra = saved.won
+      saved.removed = 0
+    }
+  }
+  if (!prior.length) return
+  saveInventory(
+    next,
+    () => {
+      for (const [g, extra, removed] of prior) {
+        g.extra = extra
+        if (removed === undefined) delete g.removed
+        else g.removed = removed
+      }
+    },
+    true,
+  )
+}
+
+function shiftGrade(i, delta) {
+  const order = inventoryOrder(draft)
+  moveGrade(i, order.indexOf(i) + delta)
+}
+function moveGrade(i, to) {
+  const before = inventoryOrder(draft),
+    from = before.indexOf(i)
+  if (stockSaving || from === to || from < 0 || to < 0 || to >= before.length)
+    return
+  const order = before.slice()
+  order.splice(from, 1)
+  order.splice(to, 0, i)
+  draft.stockOrder = order
+  // Map only previously saved rows. Unsaved additions, deletions and other
+  // edits stay in the editor until the administrator presses Save.
+  const next = structuredClone(config)
+  const existing = order
+    .map((k) => originalRows.indexOf(draft.grades[k]))
+    .filter((k) => k !== -1)
+  const visible = new Set(existing)
+  let index = 0
+  next.stockOrder = inventoryOrder(config).map((k) =>
+    visible.has(k) ? existing[index++] : k,
+  )
+  saveInventory(next, () => {
+    draft.stockOrder = before
+  })
+}
+
 function hold(e, i) {
-  const el = e.currentTarget,
-    body = $('body')
-  el.setPointerCapture(e.pointerId)
-  let ready = false,
-    j = i,
-    y = e.clientY
-  const wait = setTimeout(() => {
-    ready = true
-    el.classList.add('on')
-  }, 380)
-  const scroll = setInterval(() => {
-    if (!ready) return
-    const b = body.getBoundingClientRect()
-    body.scrollTop += y > b.bottom - 55 ? 18 : y < b.top + 55 ? -18 : 0
-    for (const row of body.querySelectorAll('.tier')) {
-      const r = row.getBoundingClientRect(),
-        hit = y >= r.top && y < r.bottom
-      row.classList.toggle('target', hit)
-      if (hit) j = +row.dataset.index
+  if (!e.isPrimary || e.button !== 0 || stockSaving || cancelHold) return
+  const handle = e.currentTarget,
+    body = $('body'),
+    inventory = $('inventory')
+  const rows = Array.from(inventory.querySelectorAll('.tier'))
+  const source = handle.closest('.tier'),
+    from = rows.indexOf(source)
+  const id = e.pointerId,
+    initialY = e.clientY
+  const gripOffset = initialY - source.getBoundingClientRect().top
+  let y = initialY,
+    to = from,
+    frame,
+    positions,
+    height,
+    started = false
+  const events = new AbortController()
+  const opts = { signal: events.signal }
+  handle.setPointerCapture(id)
+  const timer = setTimeout(() => {
+    if (!source.isConnected) return finish(false)
+    started = true
+    inventory.classList.add('moving')
+    positions = rows.map((row) => {
+      const rect = row.getBoundingClientRect()
+      return rect.top + body.scrollTop + rect.height / 2
+    })
+    height = source.getBoundingClientRect().height
+    source.classList.add('lifted')
+    follow()
+  }, 350)
+
+  function follow() {
+    const bounds = body.getBoundingClientRect()
+    const top = bounds.top + $('stockHeaders').offsetHeight,
+      bottom = bounds.bottom
+    if (y < top + 28) body.scrollTop -= Math.min(9, (top + 28 - y) * 0.22)
+    else if (y > bottom - 28)
+      body.scrollTop += Math.min(9, (y - bottom + 28) * 0.22)
+    position(top, bottom)
+    frame = requestAnimationFrame(follow)
+  }
+  function position(top, bottom) {
+    const center =
+      clamp(
+        y - gripOffset + height / 2,
+        top + height / 2,
+        bottom - height / 2,
+      ) + body.scrollTop
+    source.style.transform =
+      'translate3d(0,' + (center - positions[from]) + 'px,0)'
+    let dest = from
+    while (dest > 0 && center < (positions[dest - 1] + positions[dest]) / 2)
+      dest--
+    while (
+      dest < rows.length - 1 &&
+      center > (positions[dest] + positions[dest + 1]) / 2
+    )
+      dest++
+    if (dest === to) return
+    to = dest
+    rows.forEach((row, k) => {
+      if (k === from) return
+      const dy =
+        k > from && k <= to ? -height : k < from && k >= to ? height : 0
+      row.style.transform = 'translate3d(0,' + dy + 'px,0)'
+    })
+  }
+  function finish(drop) {
+    events.abort()
+    clearTimeout(timer)
+    cancelAnimationFrame(frame)
+    cancelHold = null
+    if (handle.hasPointerCapture(id)) handle.releasePointerCapture(id)
+    if (!started) return
+    inventory.classList.remove('moving')
+    source.classList.remove('lifted')
+    for (const row of rows) row.style.transform = ''
+    if (drop && to !== from) {
+      editor = -1
+      stockKey = ''
+      moveGrade(i, to)
     }
-  }, 30)
-  el.onpointermove = (ev) => {
-    y = ev.clientY
   }
-  el.onpointercancel = () => {
-    j = i
-  }
-  el.onlostpointercapture = () => {
-    clearTimeout(wait)
-    clearInterval(scroll)
-    if (ready) {
-      if (i === j) render(true)
-      else moveGrade(i, j)
-    }
-  }
+  cancelHold = () => finish(false)
+  handle.addEventListener('contextmenu', (ev) => ev.preventDefault(), opts)
+  handle.addEventListener(
+    'pointermove',
+    (ev) => {
+      if (ev.pointerId !== id) return
+      y = ev.clientY
+      if (!started && Math.abs(y - initialY) > 12) finish(false)
+    },
+    opts,
+  )
+  handle.addEventListener(
+    'pointerup',
+    (ev) => {
+      if (ev.pointerId !== id) return
+      if (started) {
+        y = ev.clientY
+        const bounds = body.getBoundingClientRect()
+        position(bounds.top + $('stockHeaders').offsetHeight, bounds.bottom)
+      }
+      finish(true)
+    },
+    opts,
+  )
+  for (const type of ['pointercancel', 'lostpointercapture'])
+    handle.addEventListener(type, cancelHold, opts)
+  window.addEventListener('pagehide', cancelHold, opts)
+  window.addEventListener('resize', cancelHold, opts)
+  document.addEventListener('visibilitychange', cancelHold, opts)
 }
 const dayKey = (d) =>
   [

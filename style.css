@@ -498,7 +498,7 @@ summary {
 }
 .stockLine {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 15% 15% 19% minmax(48px, 12%);
+  grid-template-columns: minmax(0, 1fr) 14% 14% 17% minmax(44px, 12%) 44px;
   gap: var(--gap);
   text-align: center;
   align-items: center;
@@ -516,7 +516,7 @@ summary {
 }
 #stockHeaders span:first-child {
   text-align: left;
-  padding-left: 14px;
+  padding-left: 6px;
 }
 .stockRow {
   min-height: var(--row);
@@ -528,27 +528,65 @@ summary {
   line-height: 1.25;
   border-radius: 8px;
 }
+.headingActions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.heading .refill {
+  background: #ffdfa0;
+  color: #123b2e;
+  border-color: #ffeaba;
+}
 .stockName {
   display: grid;
   text-align: left;
   align-content: center;
-  touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-touch-callout: none;
-  border: none;
   min-width: 0;
   gap: 1px;
-  grid-template-columns: 13px minmax(0, 1fr);
+  line-height: 1.25;
 }
-.stockName::before {
-  content: '';
-  grid-row: span 2;
-  align-self: center;
-  width: 10px;
-  height: 15px;
-  background: radial-gradient(circle, #739486 1.2px, transparent 1.5px) 0 0/5px
-    5px;
+.stockRow .grip {
+  font:
+    600 26px/1 Arial,
+    sans-serif;
+  color: #386255;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  border: 0;
+  background: transparent;
+}
+.moving #stockPanel {
+  display: none;
+}
+.moving .tier:not(.lifted) {
+  transition: transform 170ms cubic-bezier(0.2, 0.7, 0.25, 1);
+}
+.moving .lifted {
+  position: relative;
+  z-index: 2;
+  background: white;
+  border-radius: 10px;
+  box-shadow:
+    0 7px 18px #003c3036,
+    0 1px 3px #003c301a;
+  outline: 2px solid #298565;
+  will-change: transform;
+}
+.moving .lifted .grip {
+  color: white;
+  background: var(--green);
+}
+.moving {
+  user-select: none;
+  -webkit-user-select: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .moving .tier:not(.lifted) {
+    transition: none;
+  }
 }
 .stockName b,
 .stockName span {
@@ -661,9 +699,6 @@ summary {
 #quantity::-webkit-inner-spin-button {
   appearance: none;
 }
-.target {
-  outline: 3px solid #158859;
-}
 #panel:has(#inventory) footer {
   padding: 10px 12px;
 }
@@ -672,10 +707,13 @@ summary {
     padding-inline: 7px;
   }
   #inventory {
-    --gap: 4px;
+    --gap: 3px;
   }
   .stockName span {
     font-size: 13px;
+  }
+  #panel nav button {
+    font-size: clamp(12px, 3.55vw, 17px);
   }
   #stockHeaders {
     font-size: 13px;
@@ -704,16 +742,22 @@ summary {
 }
 @media (max-width: 360px) {
   #inventory {
-    --gap: 3px;
+    --gap: 2px;
   }
   .stockLine {
-    grid-template-columns: minmax(0, 1fr) 14% 15% 18% 44px;
+    grid-template-columns: minmax(0, 1fr) 40px 40px 46px 41px 40px;
   }
   .stockName span {
     font-size: 12px;
   }
-  .stockName {
-    grid-template-columns: 10px minmax(0, 1fr);
+  .headingActions button {
+    padding-inline: 8px;
+  }
+  .headingActions {
+    gap: 5px;
+  }
+  #panel nav button {
+    font-size: 12px;
   }
   .stockName b {
     font-size: 13px;
