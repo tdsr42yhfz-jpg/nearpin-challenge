@@ -168,9 +168,89 @@ function validate() {
       (Number.isFinite(total(draft)) ? +total(draft).toFixed(6) : '—') +
       '%'
 }
+// Keep the same dialog and controls mounted across iOS viewport changes.
+// Use fixed dialogs with a non-interactive scrim. Native modal backdrops live
+// in a separate top layer whose hit region can lag the visual viewport.
+function openSettingsDialog(dialog) {
+  dialog.setAttribute('aria-modal', 'true')
+  dialog.show()
+  game.inert = true
+  admin.inert = cal.open
+  layoutSettings()
+}
+for (const dialog of [admin, cal]) {
+  dialog.addEventListener('close', () => {
+    game.inert = admin.open
+    admin.inert = cal.open
+    if (admin.open) queueLayout()
+  })
+}
+// Non-modal dialog.show() leaves Escape handling to the page.
+document.addEventListener('keydown', (event) => {
+  if (
+    !admin.open ||
+    event.key !== 'Escape' ||
+    event.defaultPrevented ||
+    event.isComposing
+  )
+    return
+  event.preventDefault()
+  const dialog = cal.open ? cal : admin
+  if (dialog.dispatchEvent(new Event('cancel', { cancelable: true })))
+    dialog.close()
+})
+
+let layoutFrame, settleTimer
+function layoutSettings() {
+  if (!admin.open) return
+  const viewport = window.visualViewport
+  // Leave rotation sizing to CSS. Only override dvh for an on-screen keyboard.
+  const keyboard =
+    viewport &&
+    Math.abs(viewport.scale - 1) < 0.01 &&
+    viewport.height > 0 &&
+    viewport.height < window.innerHeight - 1
+  for (const dialog of [admin, cal]) {
+    if (!dialog.open) continue
+    if (keyboard) {
+      dialog.style.setProperty('--dialog-top', viewport.offsetTop + 'px')
+      dialog.style.setProperty('--dialog-height', viewport.height + 'px')
+    } else {
+      dialog.style.removeProperty('--dialog-top')
+      dialog.style.removeProperty('--dialog-height')
+    }
+  }
+  const scroller = cal.open ? cal : $('body')
+  if (!scroller) return
+  const focus = document.activeElement
+  if (!scroller.contains(focus) || !focus.matches('input,select,textarea'))
+    return
+  const rect = focus.getBoundingClientRect(),
+    bounds = scroller.getBoundingClientRect()
+  if (rect.top < bounds.top) scroller.scrollTop += rect.top - bounds.top
+  else if (rect.bottom > bounds.bottom)
+    scroller.scrollTop += rect.bottom - bounds.bottom
+}
+function queueLayout() {
+  if (!admin.open) return
+  cancelAnimationFrame(layoutFrame)
+  layoutFrame = requestAnimationFrame(layoutSettings)
+}
+function viewportChanged() {
+  if (!admin.open) return
+  queueLayout()
+  // Safari may report the old viewport during the rotation animation.
+  clearTimeout(settleTimer)
+  settleTimer = setTimeout(queueLayout, 300)
+}
+window.addEventListener('resize', viewportChanged)
+window.addEventListener('orientationchange', viewportChanged)
+window.visualViewport?.addEventListener('resize', viewportChanged)
+window.visualViewport?.addEventListener('scroll', queueLayout)
+
 $('gear').onclick = () => {
   if (!['ready', 'empty'].includes(state) || shots.length || drag) return
-  admin.showModal()
+  openSettingsDialog(admin)
   if (config.pin) {
     admin.innerHTML =
       '<form id="login"><h2>管理者PIN</h2><input type="password" inputmode="numeric" maxlength="8" aria-label="管理者PIN"><p></p><button class="primary">確認</button> ' +
@@ -211,7 +291,11 @@ function render(keep = false) {
     labels
       .map((v, i) => btn(v, 'tab=' + i + ';render()', tab === i ? 'on' : ''))
       .join('') +
-    '</nav><div id="body">' +
+    '</nav>' +
+    (tab === 0
+      ? '<div id="stockHeaders" class="stockLine"><span>等級・景品</span><span>初期</span><span>当選済</span><span>残り</span><span></span><span></span></div>'
+      : '') +
+    '<div id="body">' +
     [prizes, eventForm, basic][tab]() +
     '</div><footer><div><span id="error"></span>' +
     (tab === 0 ? '<b id="sum"></b>' : '') +
@@ -378,7 +462,7 @@ function toggleEditor(i, key = '') {
     const body = $('body')
     const row = panel.parentNode.getBoundingClientRect()
     const bounds = body.getBoundingClientRect()
-    const top = bounds.top + $('stockHeaders').offsetHeight
+    const top = bounds.top
     if (row.top < top || row.height > bounds.bottom - top)
       body.scrollTop += row.top - top
     else if (row.bottom > bounds.bottom)
@@ -457,7 +541,6 @@ function prizes() {
     '<div id="inventory" class="' +
     (draft.grades.length > 7 ? 'dense' : '') +
     '">' +
-    '<div id="stockHeaders" class="stockLine"><span>等級・景品</span><span>初期</span><span>当選済</span><span>残り</span><span></span><span></span></div>' +
     inventoryOrder(draft)
       .map((i) => {
         const g = draft.grades[i]
@@ -800,7 +883,7 @@ function hold(e, i) {
 
   function follow() {
     const bounds = body.getBoundingClientRect()
-    const top = bounds.top + $('stockHeaders').offsetHeight,
+    const top = bounds.top,
       bottom = bounds.bottom
     if (y < top + 28) body.scrollTop -= Math.min(9, (top + 28 - y) * 0.22)
     else if (y > bottom - 28)
@@ -868,7 +951,7 @@ function hold(e, i) {
       if (started) {
         y = ev.clientY
         const bounds = body.getBoundingClientRect()
-        position(bounds.top + $('stockHeaders').offsetHeight, bounds.bottom)
+        position(bounds.top, bounds.bottom)
       }
       finish(true)
     },
@@ -923,7 +1006,7 @@ function choose(obj, k) {
     date: new Date(selected.slice(0, 7) + '-01T12:00:00'),
   }
   drawCalendar()
-  cal.showModal()
+  openSettingsDialog(cal)
 }
 function drawCalendar() {
   const { obj, k, selected, date } = dateState,

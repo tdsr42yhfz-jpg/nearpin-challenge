@@ -346,25 +346,48 @@ h1 {
   }
 }
 dialog {
+  position: fixed;
+  inset: 0;
+  top: var(--dialog-top, 0px);
+  bottom: calc(100% - var(--dialog-height, 100%) - var(--dialog-top, 0px));
+  margin: auto;
+  width: fit-content;
+  height: fit-content;
+  overflow: auto;
+  overscroll-behavior: contain;
+  z-index: 11;
   padding: 0;
   border: none;
   border-radius: 20px;
   color: #173f34;
   max-width: 96vw;
-  max-height: 96dvh;
+  max-height: calc(var(--dialog-height, 100dvh) * 0.96);
 }
-dialog::backdrop {
+#calendar {
+  z-index: 13;
+}
+body:has(#admin[open])::before,
+body:has(#calendar[open])::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  pointer-events: none;
   background: #001e19aa;
   backdrop-filter: blur(5px);
+}
+body:has(#calendar[open])::after {
+  z-index: 12;
 }
 #login {
   padding: 24px;
 }
 #panel {
   width: min(680px, 96vw);
-  height: min(910px, 94dvh);
+  height: min(910px, 94vh);
+  height: clamp(250px, calc(var(--dialog-height, 100dvh) * 0.94), 910px);
   display: grid;
-  grid-template-rows: auto auto 1fr auto;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
 }
 .heading,
 dialog footer,
@@ -485,12 +508,20 @@ summary {
   cursor: pointer;
   font-weight: bold;
 }
+/* Reserve a separate row so the headings never overlap tappable stock controls. */
+#panel:has(#inventory) {
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+  --side: 12px;
+}
 #body:has(#inventory) {
-  padding: 0 12px 10px;
+  padding: 0 var(--side) 10px;
+}
+#inventory,
+#stockHeaders {
+  --gap: 6px;
 }
 #inventory {
   font-variant-numeric: tabular-nums;
-  --gap: 6px;
   --row: clamp(50px, 8.5dvh, 68px);
 }
 #inventory.dense {
@@ -504,9 +535,7 @@ summary {
   align-items: center;
 }
 #stockHeaders {
-  position: sticky;
-  top: 0;
-  z-index: 1;
+  margin-inline: var(--side);
   background: #f3f7f5;
   color: #47605a;
   font-size: 14px;
@@ -703,10 +732,11 @@ summary {
   padding: 10px 12px;
 }
 @media (max-width: 480px) {
-  #body:has(#inventory) {
-    padding-inline: 7px;
+  #panel:has(#inventory) {
+    --side: 7px;
   }
-  #inventory {
+  #inventory,
+  #stockHeaders {
     --gap: 3px;
   }
   .stockName span {
@@ -741,7 +771,8 @@ summary {
   }
 }
 @media (max-width: 360px) {
-  #inventory {
+  #inventory,
+  #stockHeaders {
     --gap: 2px;
   }
   .stockLine {
