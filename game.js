@@ -86,6 +86,8 @@ function dist(d) {
   return d < 1 ? mm / 10 + ' cm' : mm / 1000 + ' m'
 }
 function reset() {
+  stopEffects()
+  syncAudio()
   mapObserver?.disconnect()
   clearTimeout(timer)
   shots = []
@@ -444,31 +446,239 @@ function flight({ p, length }, pin) {
   if (r > 0) g.drawImage(sprite, ballX - r, z - 2 * r, 2 * r, 2 * r)
   g.restore()
 }
-let audio
-function initAudio() {
+// One Web Audio context per page. Safari may interrupt it without suspending it.
+let audio,
+  musicSource,
+  musicBuffer,
+  musicStarted,
+  musicOffset = 0
+let paused = document.hidden,
+  failed = false,
+  resumeTimer,
+  pendingResume,
+  clockCheck
+const effects = new Set()
+
+function detach(source) {
+  source.onended = null
   try {
-    audio ??= new AudioContext()
-    if (audio.state === 'suspended') audio.resume()
+    source.stop()
   } catch {}
+  source.disconnect()
+}
+function stopEffects() {
+  for (const node of effects) detach(node)
+  effects.clear()
+}
+function stopMusic() {
+  if (!musicSource) return
+  musicOffset = (audio.currentTime - musicStarted) % musicBuffer.duration
+  detach(musicSource)
+  musicSource = null
+}
+// Render the existing tune once. Wrap note tails across the loop boundary.
+function melody(ctx) {
+  const pitches = [
+    392, 494, 587, 740, 659, 587, 494, 440, 330, 392, 494, 587, 523, 494, 440,
+    330,
+  ]
+  const rate = 24000,
+    beat = rate * 0.63
+  const buffer = ctx.createBuffer(1, beat * pitches.length, rate)
+  const samples = buffer.getChannelData(0)
+  pitches.forEach((freq, i) => {
+    for (let n = 0; n < rate * 1.9; n++) {
+      const t = n / rate,
+        envelope =
+          Math.min(1, t / 0.009) *
+          Math.exp(-3 * t) *
+          Math.min(1, (1.9 - t) / 0.03)
+      samples[(i * beat + n) % samples.length] +=
+        0.023 * envelope * Math.sin(2 * Math.PI * freq * t)
+    }
+  })
+  return buffer
+}
+function syncAudio() {
+  if (!audio) return
+  const playable =
+    !paused && !document.hidden && audio.state === 'running' && !failed
+  if (!playable || !config.sound) stopEffects()
+  if (!playable || !config.music) {
+    stopMusic()
+    if (!config.music) musicOffset = 0
+    return
+  }
+  if (musicSource) return
+  try {
+    musicBuffer ??= melody(audio)
+    const node = audio.createBufferSource()
+    musicSource = node
+    node.buffer = musicBuffer
+    node.loop = true
+    node.connect(audio.destination)
+    musicStarted = audio.currentTime - musicOffset
+    node.onended = () => {
+      node.disconnect()
+      if (musicSource === node) {
+        musicSource = null
+        failed = true
+      }
+    }
+    node.start(0, musicOffset)
+  } catch {
+    failed = true
+    stopMusic()
+  }
+}
+function clearResume() {
+  clearTimeout(resumeTimer)
+  pendingResume = null
+}
+function wakeAudio(gesture = false) {
+  if (paused || document.hidden) return
+  try {
+    if (gesture && (!audio || failed || audio.state === 'closed')) {
+      clearResume()
+      clearTimeout(clockCheck)
+      if (audio) {
+        audio.onstatechange = null
+        stopEffects()
+        stopMusic()
+        if (audio.state !== 'closed') audio.close().catch(() => {})
+      }
+      const Context = window.AudioContext || window.webkitAudioContext
+      audio = new Context()
+      failed = false
+      const owned = audio
+      audio.onstatechange = () => {
+        if (owned !== audio) return
+        if (audio.state === 'running') clearResume()
+        syncAudio()
+        // An interruption can finish in 'suspended' even when the page stayed visible.
+        if (!failed && audio.state === 'suspended' && !pendingResume)
+          wakeAudio()
+      }
+    }
+    const ctx = audio
+    if (!ctx) return
+    if (ctx.state === 'running') {
+      clearResume()
+      syncAudio()
+      return
+    }
+    // A resume outside user activation can stay pending indefinitely on iOS.
+    // A real gesture may supersede it without creating a second music source.
+    if (pendingResume && !gesture) return
+    clearResume()
+    const attempt = { gesture }
+    pendingResume = attempt
+    const finish = () => {
+      if (pendingResume !== attempt || ctx !== audio) return
+      clearResume()
+      if (!paused && ctx.state !== 'running' && gesture) failed = true
+      syncAudio()
+    }
+    resumeTimer = setTimeout(finish, 1200)
+    ctx.resume().then(finish, finish)
+  } catch {
+    clearResume()
+    failed = true
+  }
+}
+function pauseAudio() {
+  paused = true
+  clearResume()
+  clearTimeout(clockCheck)
+  syncAudio()
+  if (audio?.state === 'running') audio.suspend().catch(() => {})
+}
+function restoreAudio() {
+  if (document.hidden) return
+  paused = false
+  if (!audio) return
+  wakeAudio()
+  // Some WebKit versions report "running" while the audio clock is frozen.
+  const ctx = audio,
+    t = ctx.currentTime
+  clearTimeout(clockCheck)
+  clockCheck = setTimeout(() => {
+    if (
+      !paused &&
+      audio === ctx &&
+      ctx.state === 'running' &&
+      ctx.currentTime === t
+    ) {
+      failed = true
+      syncAudio()
+    }
+  }, 650)
+}
+document.addEventListener('visibilitychange', () =>
+  document.hidden ? pauseAudio() : restoreAudio(),
+)
+window.addEventListener('pagehide', pauseAudio)
+window.addEventListener('pageshow', restoreAudio)
+window.addEventListener('focus', restoreAudio)
+function unlockAudio() {
+  if (!document.hidden) paused = false
+  wakeAudio(true)
+}
+for (const event of [
+  'pointerdown',
+  'pointerup',
+  'touchend',
+  'keydown',
+  'click',
+]) {
+  document.addEventListener(event, unlockAudio, {
+    capture: true,
+    passive: true,
+  })
+}
+document.addEventListener(
+  'click',
+  (e) => {
+    if (e.target.closest('button')) note(800, 0.07, 0.04)
+  },
+  true,
+)
+
+function effect(play) {
+  if (!audio || paused || document.hidden || failed || !config.sound) return
+  if (audio.state !== 'running' && !pendingResume?.gesture) return
+  try {
+    const source = play()
+    effects.add(source)
+    source.onended = () => {
+      effects.delete(source)
+      source.disconnect()
+    }
+  } catch {
+    failed = true
+    syncAudio()
+  }
 }
 function rustle(duration, frequency, level, end) {
-  if (!audio || !config.sound) return
-  const n = Math.ceil(duration * audio.sampleRate),
-    buf = audio.createBuffer(1, n, audio.sampleRate),
-    data = buf.getChannelData(0)
-  for (let i = 0; i < n; i++)
-    data[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 2
-  const noise = audio.createBufferSource(),
-    filter = audio.createBiquadFilter(),
-    gain = audio.createGain(),
-    now = audio.currentTime
-  noise.buffer = buf
-  filter.type = 'bandpass'
-  filter.frequency.setValueAtTime(frequency, now)
-  filter.frequency.exponentialRampToValueAtTime(end, now + duration)
-  gain.gain.value = level
-  noise.connect(filter).connect(gain).connect(audio.destination)
-  noise.start()
+  effect(() => {
+    const n = Math.ceil(duration * audio.sampleRate),
+      buf = audio.createBuffer(1, n, audio.sampleRate),
+      data = buf.getChannelData(0)
+    for (let i = 0; i < n; i++)
+      data[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 2
+    const noise = audio.createBufferSource(),
+      filter = audio.createBiquadFilter(),
+      gain = audio.createGain(),
+      now = audio.currentTime
+    noise.buffer = buf
+    filter.type = 'bandpass'
+    filter.frequency.setValueAtTime(frequency, now)
+    filter.frequency.exponentialRampToValueAtTime(end, now + duration)
+    gain.gain.value = level
+    noise.connect(filter).connect(gain).connect(audio.destination)
+    noise.start()
+    return noise
+  })
 }
 function note(
   freq,
@@ -477,46 +687,23 @@ function note(
   delay = 0,
   to = freq,
   type = 'sine',
-  music = false,
 ) {
-  if (!audio || !(music ? config.music : config.sound)) return
-  const o = audio.createOscillator(),
-    a = audio.createGain(),
-    start = audio.currentTime + delay
-  o.type = type
-  o.frequency.setValueAtTime(freq, start)
-  o.frequency.exponentialRampToValueAtTime(to, start + duration)
-  a.gain.setValueAtTime(0.0001, start)
-  a.gain.exponentialRampToValueAtTime(volume, start + 0.009)
-  a.gain.exponentialRampToValueAtTime(0.0001, start + duration)
-  o.connect(a).connect(audio.destination)
-  o.start(start)
-  o.stop(start + duration + 0.02)
+  effect(() => {
+    const o = audio.createOscillator(),
+      a = audio.createGain(),
+      start = audio.currentTime + delay
+    o.type = type
+    o.frequency.setValueAtTime(freq, start)
+    o.frequency.exponentialRampToValueAtTime(to, start + duration)
+    a.gain.setValueAtTime(0.0001, start)
+    a.gain.exponentialRampToValueAtTime(volume, start + 0.009)
+    a.gain.exponentialRampToValueAtTime(0.0001, start + duration)
+    o.connect(a).connect(audio.destination)
+    o.start(start)
+    o.stop(start + duration + 0.02)
+    return o
+  })
 }
-let beat = 0
-setInterval(() => {
-  if (!document.hidden && config.music)
-    note(
-      [
-        392, 494, 587, 740, 659, 587, 494, 440, 330, 392, 494, 587, 523, 494,
-        440, 330,
-      ][beat++ % 16],
-      1.9,
-      0.023,
-      0,
-      undefined,
-      'sine',
-      true,
-    )
-}, 630)
-document.addEventListener(
-  'pointerdown',
-  (e) => {
-    initAudio()
-    if (e.target.closest('button')) note(800, 0.07, 0.04)
-  },
-  true,
-)
 game.onpointerdown = (e) => {
   if (
     state !== 'ready' ||
@@ -550,7 +737,6 @@ game.onpointerup = (e) => {
     launch(aim(config, dx, up, Math.max(16, e.timeStamp - start)))
 }
 $('shoot').onclick = () => {
-  initAudio()
   launch({ power: 1, angle: 0 })
 }
 function launch(input) {
@@ -575,13 +761,16 @@ function launch(input) {
       0,
       frames.length - 1,
     )
+    // Don't replay a backlog of impacts after a backgrounded frame.
+    const skipped = ((n - last) * duration) / frames.length > 150
     for (let j = last + 1; j <= n; j++) {
-      if (frames[j - 1].z > 0 && frames[j].z === 0) {
+      if (!skipped && frames[j - 1].z > 0 && frames[j].z === 0) {
         rustle(0.18, 950, 0.3, 300)
         note(195, 0.12, 0.13, 0, 52)
       }
       if (!rolling && frames[j - 1].z === 0 && frames[j].z === 0) {
         rolling = true
+        if (skipped) continue
         rustle(0.65, 800, 0.095, 280)
         for (let i = 0; i < 10; i++) note(82 + i, 0.06, 0.023, i * 0.04)
       }

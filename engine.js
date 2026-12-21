@@ -68,7 +68,8 @@ const defaults = {
   })),
 }
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x))
-const available = (g) => !g.limited || g.limit + g.extra > g.won
+const stockBalance = (g) => g.limit + g.extra - (g.removed ?? 0) - g.won
+const available = (g) => !g.limited || stockBalance(g) > 0
 const rank = (grades, d) =>
   grades.findIndex((g) => g.max === null || d <= g.max)
 function draw(grades, random = Math.random) {

@@ -1,7 +1,6 @@
 'use strict'
 let draft,
   tab,
-  sortDrag,
   filter = {},
   pending = 0
 const cal = $('calendar'),
@@ -79,8 +78,7 @@ function edit(el, k, i) {
         ? el.checked
         : el.value
   if (k === 'limited') render(true)
-  if (i >= 0 && obj.limited)
-    $('remain' + i).textContent = Math.max(0, obj.limit + obj.extra - obj.won)
+  if (i >= 0) updateRow(i)
   validate()
 }
 function valid(c) {
@@ -132,7 +130,7 @@ function valid(c) {
     )
       return '距離は重複せず上から昇順にしてください（0.05〜100 m）'
     if (
-      ![g.balls, g.won, g.limit, g.extra].every(
+      ![g.balls, g.won, g.limit, g.extra, g.removed ?? 0].every(
         (x) => Number.isSafeInteger(x) && x >= 0 && x <= 99999999,
       ) ||
       !Number.isFinite(g.weight) ||
@@ -189,11 +187,17 @@ $('gear').onclick = () => {
 }
 function enter() {
   draft = structuredClone(config)
+  editor = -1
+  stockKey = ''
   tab = 2
   filter = { period: 0 }
   render()
 }
 function render(keep = false) {
+  if (!keep) {
+    editor = -1
+    stockKey = ''
+  }
   const scroll = keep ? $('body')?.scrollTop : 0
   admin.innerHTML =
     '<div id="panel"><div class="heading">管理者設定' +
@@ -356,79 +360,269 @@ async function upload(el, key) {
     if (owner === draft) render(true)
   }
 }
+let editor = -1,
+  stockKey = ''
+function toggleEditor(i, key = '') {
+  const closing = editor === i && stockKey === key
+  editor = closing ? -1 : i
+  stockKey = closing ? '' : key
+  render(true)
+  if (editor !== -1) {
+    const panel = $('stockPanel')
+    const body = $('body')
+    const row = panel.parentNode.getBoundingClientRect()
+    const bounds = body.getBoundingClientRect()
+    const top = bounds.top + $('stockHeaders').offsetHeight
+    if (row.top < top || row.height > bounds.bottom - top)
+      body.scrollTop += row.top - top
+    else if (row.bottom > bounds.bottom)
+      body.scrollTop += row.bottom - bounds.bottom
+  }
+}
+function remaining(g) {
+  return Math.max(0, stockBalance(g))
+}
+function stockStatus(g) {
+  if (!g.limited) return 'unlimited'
+  if (!remaining(g)) return 'sold'
+  return remaining(g) <= Math.max(3, Math.ceil(g.limit * 0.2))
+    ? 'low'
+    : 'plenty'
+}
+const stockLabels = {
+  unlimited: '無制限',
+  sold: '在庫切れ',
+  low: '残りわずか',
+  plenty: '在庫十分',
+}
+function quantity(g, key) {
+  if (!g.limited) return '∞'
+  const value = key === 'limit' ? g.limit : remaining(g)
+  return Number.isSafeInteger(value) && value >= 0 ? value : '—'
+}
+function updateRow(i) {
+  const g = draft.grades[i],
+    row = $('stock' + i)
+  row.dataset.status = stockStatus(g)
+  row.querySelector('.stockName b').textContent = g.name + ' ' + g.balls + '球'
+  row.querySelector('.stockName span').textContent = g.item
+  for (const k of ['limit', 'left']) {
+    const el = row.querySelector('.' + k)
+    el.textContent = quantity(g, k)
+    el.classList.toggle('long', el.textContent.length > 4)
+    el.setAttribute(
+      'aria-label',
+      g.name +
+        ' ' +
+        (k === 'limit' ? '初期在庫' : '残り在庫') +
+        ' ' +
+        el.textContent +
+        ' ' +
+        stockLabels[row.dataset.status] +
+        'を変更',
+    )
+  }
+}
+function stockControl(g, i, key) {
+  const value = quantity(g, key)
+  return (
+    '<button class="stockNumber ' +
+    key +
+    (String(value).length > 4 ? ' long' : '') +
+    '" onclick="toggleEditor(' +
+    i +
+    ",'" +
+    key +
+    '\')" aria-label="' +
+    esc(g.name) +
+    ' ' +
+    (key === 'limit' ? '初期在庫' : '残り在庫') +
+    ' ' +
+    value +
+    ' ' +
+    stockLabels[stockStatus(g)] +
+    'を変更">' +
+    value +
+    '</button>'
+  )
+}
 function prizes() {
   return (
-    '<p>上から順に判定します。≡ を長押しして移動すると、距離枠を保ったまま景品と在庫が移動します。</p>' +
+    '<div id="inventory" class="' +
+    (draft.grades.length > 7 ? 'dense' : '') +
+    '">' +
+    '<div id="stockHeaders" class="stockLine"><span>等級・景品</span><span>初期</span><span>当選済</span><span>残り</span><span></span></div>' +
     draft.grades
       .map((g, i) => {
-        const f = (k, l) => fieldInput(k, l, 0, 99999999, 1, i)
+        const open = editor === i
         return (
           '<section class="tier" data-index="' +
           i +
-          '" style="border-left-color:' +
-          colors[g.color] +
-          '"><div class="row"><button class="grip" onpointerdown="hold(event,' +
+          '"><div class="stockLine stockRow" id="stock' +
           i +
-          ')" aria-label="長押しで移動">≡</button><b>' +
-          (i === 0
-            ? 'ホールインワン'
-            : g.max === null
-              ? '上記以外'
-              : i + ' 番目の距離枠') +
-          '</b>' +
-          btn('↑', 'moveGrade(' + i + ',' + (i - 1) + ')') +
-          btn('↓', 'moveGrade(' + i + ',' + (i + 1) + ')') +
-          (draft.grades.length > 2
-            ? btn(
-                '削除',
-                'draft.grades.splice(' + i + ',1);normalize();render(true)',
-                'danger',
-              )
-            : '') +
-          '</div>' +
-          f('name', '等級名') +
-          f('item', '景品') +
-          f('balls', '配布球数') +
-          (i && g.max !== null
-            ? fieldInput('max', '距離（m 以内）', 0.05, 100, 0.01, i)
-            : '') +
-          fieldInput('weight', '抽選確率（%）', 0, 100, 0.01, i) +
-          '<label>カラー<select onchange="draft.grades[' +
-          i +
-          '].color=this.value;render(true)">' +
-          Object.keys(colors)
-            .map(
-              (v) =>
-                '<option ' +
-                (v === g.color ? 'selected' : '') +
-                '>' +
-                v +
-                '</option>',
-            )
-            .join('') +
-          '</select></label>' +
-          f('limited', '個数を制限') +
-          (g.limited
-            ? f('limit', '初期個数') + f('extra', '補充数（累計）')
-            : '') +
-          '<p>当選済み ' +
-          g.won +
-          ' 個　残り <b id="remain' +
-          i +
+          '" data-status="' +
+          stockStatus(g) +
           '">' +
-          (g.limited ? Math.max(0, g.limit + g.extra - g.won) : '無制限') +
-          '</b></p>' +
-          btn('在庫を初期値に戻す', 'resetGrade(' + i + ')') +
+          '<button class="stockName grip" onpointerdown="hold(event,' +
+          i +
+          ')" aria-label="' +
+          esc(g.name) +
+          ' 長押しで移動"><b style="border-color:' +
+          colors[g.color] +
+          '">' +
+          esc(g.name) +
+          ' ' +
+          g.balls +
+          '球</b><span>' +
+          esc(g.item) +
+          '</span></button>' +
+          stockControl(g, i, 'limit') +
+          '<span class="won">' +
+          g.won +
+          '</span>' +
+          stockControl(g, i, 'left') +
+          btn(
+            open && !stockKey ? '閉じる' : '編集',
+            'toggleEditor(' + i + ')',
+            'editBtn',
+          ) +
+          '</div>' +
+          (open
+            ? '<div id="stockPanel">' +
+              (stockKey ? adjustPanel(g, i) : gradeEditor(g, i)) +
+              '</div>'
+            : '') +
           '</section>'
         )
       })
       .join('') +
-    btn('＋ 等級を追加', 'addGrade()')
+    btn('＋ 等級を追加', 'addGrade()', 'addGrade') +
+    '</div>'
   )
 }
+function adjustPanel(g, i) {
+  const label = stockKey === 'limit' ? '初期在庫' : '残り在庫'
+  return (
+    '<div class="stockTitle"><b>' +
+    label +
+    'を変更</b>' +
+    btn('閉じる', 'toggleEditor(' + i + ',stockKey)') +
+    '</div>' +
+    (g.limited
+      ? '<div class="stepper">' +
+        btn('−', 'stockStep(-1)') +
+        '<input id="quantity" type="number" min="0" step="1" max="199999998" inputmode="numeric" aria-label="' +
+        label +
+        '" value="' +
+        quantity(g, stockKey) +
+        '" oninput="changeQuantity(this)">' +
+        btn('＋', 'stockStep(1)') +
+        '</div>'
+      : '<p>現在は無制限です</p>') +
+    fieldInput('limited', '個数を制限', 0, 0, 1, i)
+  )
+}
+function stockStep(n) {
+  const el = $('quantity')
+  el.value = Math.max(0, (el.valueAsNumber || 0) + n)
+  changeQuantity(el)
+}
+function changeQuantity(el) {
+  const g = draft.grades[editor],
+    v = el.valueAsNumber
+  if (stockKey === 'limit') g.limit = v
+  else {
+    // Keep the initial inventory and the count of awarded prizes intact.
+    const delta = v + g.won - g.limit
+    if (
+      !Number.isSafeInteger(v) ||
+      v < 0 ||
+      !Number.isSafeInteger(delta) ||
+      Math.abs(delta) > 99999999
+    ) {
+      $('error').textContent = '個数を確認してください'
+      $('save').disabled = true
+      return
+    }
+    g.extra = Math.max(0, delta)
+    g.removed = Math.max(0, -delta)
+  }
+  updateRow(editor)
+  validate()
+}
+function gradeEditor(g, i) {
+  const f = (k, l) => fieldInput(k, l, 0, 99999999, 1, i)
+  return (
+    '<div class="stockTitle"><b>' +
+    (i === 0
+      ? 'ホールインワン'
+      : g.max === null
+        ? '上記以外'
+        : i + ' 番目の距離枠') +
+    '</b><div>' +
+    btn('↑', 'moveGrade(' + i + ',' + (i - 1) + ')') +
+    btn('↓', 'moveGrade(' + i + ',' + (i + 1) + ')') +
+    '</div></div>' +
+    f('name', '等級名') +
+    f('item', '景品名') +
+    f('balls', '配布球数') +
+    (i && g.max !== null
+      ? fieldInput('max', '距離（m 以内）', 0.05, 100, 0.01, i)
+      : '') +
+    fieldInput('weight', '抽選確率（%）', 0, 100, 0.01, i) +
+    '<label>カラー<select onchange="draft.grades[' +
+    i +
+    '].color=this.value;render(true)">' +
+    Object.keys(colors)
+      .map(
+        (v) =>
+          '<option ' +
+          (v === g.color ? 'selected' : '') +
+          '>' +
+          v +
+          '</option>',
+      )
+      .join('') +
+    '</select></label>' +
+    f('limited', '個数を制限') +
+    (g.limited
+      ? f('limit', '初期在庫') +
+        f('extra', '補充数') +
+        (g.removed ? f('removed', '減算数') : '')
+      : '') +
+    '<div class="row">' +
+    btn('在庫を初期値に戻す', 'resetGrade(' + i + ')') +
+    (draft.grades.length > 2
+      ? btn('等級を削除', 'deleteGrade(' + i + ')', 'danger')
+      : '') +
+    '</div>' +
+    btn('一覧に戻る', 'toggleEditor(' + i + ')', 'backToList')
+  )
+}
+function deleteGrade(i) {
+  if (
+    !confirm(
+      '「' +
+        draft.grades[i].name +
+        '」の等級と在庫を削除しますか？ 過去の履歴は残ります。',
+    )
+  )
+    return
+  draft.grades.splice(i, 1)
+  normalize()
+  editor = -1
+  render(true)
+}
 function resetGrade(i) {
-  if (confirm('補充数と当選済み個数を0に戻しますか？')) {
-    Object.assign(draft.grades[i], { won: 0, extra: 0 })
+  const g = draft.grades[i]
+  if (
+    confirm(
+      '「' +
+        g.name +
+        '」の当選済み個数と補充・減算数を0に戻しますか？ 過去の履歴は残ります。',
+    )
+  ) {
+    Object.assign(g, { won: 0, extra: 0, removed: 0 })
     render(true)
   }
 }
@@ -444,12 +638,13 @@ function addGrade() {
     max: a.at(-2).max + 1,
     weight: 0,
   })
-  render(true)
-  $('body').scrollTop = $('body').scrollHeight
+  editor = -1
+  toggleEditor(a.length - 2)
 }
 function moveGrade(i, j) {
   const a = draft.grades
   if (i === j || !a[j]) return
+  editor = editor === i ? j : -1
   const max = a.map((g) => g.max)
   a.splice(j, 0, ...a.splice(i, 1))
   a.forEach((g, k) => (g.max = max[k]))
@@ -479,6 +674,9 @@ function hold(e, i) {
   }, 30)
   el.onpointermove = (ev) => {
     y = ev.clientY
+  }
+  el.onpointercancel = () => {
+    j = i
   }
   el.onlostpointercapture = () => {
     clearTimeout(wait)

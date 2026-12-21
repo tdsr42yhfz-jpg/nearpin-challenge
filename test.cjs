@@ -1,8 +1,18 @@
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
-const { defaults, simulate, aim, plan, settle, rank, draw } = Function(
+const {
+  defaults,
+  simulate,
+  aim,
+  plan,
+  settle,
+  rank,
+  draw,
+  available,
+  stockBalance,
+} = Function(
   fs.readFileSync(__dirname + '/engine.js', 'utf8') +
-    ';return {defaults,simulate,aim,plan,settle,rank,draw}',
+    ';return {defaults,simulate,aim,plan,settle,rank,draw,available,stockBalance}',
 )()
 const skill = { ...defaults, mode: 0 }
 for (const width of [375, 390, 768, 1024]) {
@@ -63,3 +73,27 @@ g.forEach((v) => {
 })
 assert.equal(draw(g), -1)
 assert.equal(settle({ grades: g, mode: 1 }, [{ d: 7 }]).balls, 0)
+
+// A saved grade from before the inventory editor has no removed field.
+const prior = {
+  ...defaults.grades[0],
+  limited: true,
+  limit: 10,
+  extra: 2,
+  won: 9,
+}
+assert.equal(stockBalance(prior), 3)
+assert(available(prior))
+const reduced = { ...prior, removed: 3 }
+assert.equal(stockBalance(reduced), 0)
+assert(!available(reduced))
+assert(available({ ...reduced, limited: false }))
+assert.equal(
+  draw([reduced, prior], () => 0),
+  1,
+)
+const lower = { ...prior, name: '代替', max: null }
+const result = settle({ grades: [reduced, lower], mode: 0 }, [{ d: 0 }])
+assert.equal(result.issued, '代替')
+assert.equal(reduced.won, 9)
+assert.equal(lower.won, 10)
