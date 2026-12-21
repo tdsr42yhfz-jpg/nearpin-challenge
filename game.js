@@ -123,9 +123,13 @@ function reset() {
   game.classList.toggle('premium', premium)
   game.classList.toggle('opening', premium)
   $('power').hidden = !premium || c.mode === 2
-  document.querySelector('h1').textContent = premium
-    ? '年末ニアピンチャレンジ'
-    : c.title
+  const heading = document.querySelector('h1')
+  heading.textContent = premium ? '年末ニアピンチャレンジ' : c.title
+  if (!premium && c.title === 'ニアピンチャレンジ') {
+    const word = document.createElement('span')
+    word.textContent = 'チャレンジ'
+    heading.replaceChildren('ニアピン', word)
+  }
   $('sub').textContent = premium ? 'YEAR-END GOLF CHALLENGE' : c.sub
   $('extra').innerHTML =
     (c.brand
@@ -166,14 +170,13 @@ function reset() {
       '#552276',
     ][c.theme],
   )
-  if (
-    !c.grades.some(available) ||
-    (c.mode === 2 && !c.grades.some((g) => available(g) && g.weight))
-  ) {
+  const ended = !c.grades.some(available)
+  game.classList.toggle('ended', ended)
+  $('eventEnd').hidden = !ended
+  if (ended) {
     state = 'empty'
     game.classList.remove('opening')
     $('power').hidden = true
-    message('本日のチャレンジは終了しました')
     $('hint').hidden = $('shoot').hidden = true
   }
   back.onload = paint
@@ -203,6 +206,7 @@ function resize() {
   canvas.width = W * dpr
   canvas.height = H * dpr
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+  game.classList.remove('sideTitle')
   const title = document.querySelector('h1')
   title.style.fontSize = ''
   if (title.scrollWidth > W * 0.93)
@@ -210,6 +214,7 @@ function resize() {
       (parseFloat(getComputedStyle(title).fontSize) * W * 0.93) /
         title.scrollWidth +
       'px'
+  updatePrizeList()
   paint()
 }
 // Coalesce resize storms behind the open settings panel. Reallocating
@@ -345,6 +350,7 @@ function paint() {
     }
     g.restore()
   }
+  if (state === 'empty') return
   if (active) {
     flight(active, pin)
     return
@@ -900,6 +906,16 @@ $('shoot').onclick = () => {
 }
 function launch(input) {
   if (state !== 'ready') return
+  // Stock alone decides whether the event has ended. Never draw a prize
+  // assigned zero weight, even when it is the only one still available.
+  if (
+    config.mode === 2 &&
+    !config.grades.some((g) => available(g) && g.weight > 0)
+  ) {
+    alert('スタッフにお声がけください')
+    return
+  }
+  stopPrizePages()
   state = 'flying'
   $('intro').hidden = true
   message('')

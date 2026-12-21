@@ -854,21 +854,6 @@ function addGrade() {
   editor = -1
   toggleEditor(a.length - 2)
 }
-// The game always uses grades in prize priority order. Only the inventory view
-// uses this optional permutation, including when loading pre-update backups.
-function inventoryOrder(c) {
-  const order = c.stockOrder,
-    n = c.grades.length
-  if (
-    Array.isArray(order) &&
-    order.length === n &&
-    new Set(order).size === n &&
-    order.every((i) => Number.isInteger(i) && i >= 0 && i < n)
-  )
-    return order.slice()
-  return c.grades.map((_, i) => i)
-}
-
 let originalRows,
   stockSaving = false,
   cancelHold = null
@@ -887,7 +872,12 @@ async function saveInventory(next, rollback, refreshGame = false) {
     stockSaving = false
     $('panel').inert = false
   }
-  if (refreshGame && state === 'empty') reset()
+  if (refreshGame && (state === 'empty') !== !config.grades.some(available)) {
+    reset()
+  } else {
+    // Display order is auto-saved even if the settings dialog is just closed.
+    updatePrizeList()
+  }
 }
 admin.addEventListener('cancel', (e) => {
   if (stockSaving || cancelHold) {

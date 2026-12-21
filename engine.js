@@ -70,6 +70,21 @@ const defaults = {
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x))
 const stockBalance = (g) => g.limit + g.extra - (g.removed ?? 0) - g.won
 const available = (g) => !g.limited || stockBalance(g) > 0
+// The game always uses grades in prize priority order. The admin and customer lists
+// use this optional permutation, including when loading pre-update backups.
+function inventoryOrder(c) {
+  const order = c.stockOrder,
+    n = c.grades.length
+  if (
+    Array.isArray(order) &&
+    order.length === n &&
+    new Set(order).size === n &&
+    order.every((i) => Number.isInteger(i) && i >= 0 && i < n)
+  )
+    return order.slice()
+  return c.grades.map((_, i) => i)
+}
+
 const rank = (grades, d) =>
   grades.findIndex((g) => g.max === null || d <= g.max)
 function draw(grades, random = Math.random) {
