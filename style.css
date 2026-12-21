@@ -345,11 +345,28 @@ h1 {
     grid-column: span 2;
   }
 }
-dialog {
+#settingsViewport {
   position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 10;
+  pointer-events: none;
+}
+#settingsViewport:not(:has(dialog[open])) {
+  display: none;
+}
+#game[inert],
+#game[inert] *,
+dialog[inert],
+dialog[inert] * {
+  pointer-events: none !important;
+}
+dialog {
+  position: absolute;
   inset: 0;
-  top: var(--dialog-top, 0px);
-  bottom: calc(100% - var(--dialog-height, 100%) - var(--dialog-top, 0px));
+  pointer-events: auto;
   margin: auto;
   width: fit-content;
   height: fit-content;
@@ -360,14 +377,30 @@ dialog {
   border: none;
   border-radius: 20px;
   color: #173f34;
-  max-width: 96vw;
-  max-height: calc(var(--dialog-height, 100dvh) * 0.96);
+  max-width: 96%;
+  max-height: 96%;
 }
-#calendar {
+#admin:has(#panel) {
+  overflow: clip;
+}
+/* With the landscape keyboard open, let the entire panel scroll so the
+   fixed heading and footer cannot squeeze the editable area down to zero. */
+.shortViewport #admin {
+  overflow: auto;
+}
+.shortViewport #panel {
+  display: block;
+  height: auto;
+}
+.shortViewport #body {
+  overflow: visible;
+}
+#calendar,
+#resetWins {
   z-index: 13;
 }
 body:has(#admin[open])::before,
-body:has(#calendar[open])::after {
+#settingsViewport:has(#calendar[open], #resetWins[open])::after {
   content: '';
   position: fixed;
   inset: 0;
@@ -376,16 +409,20 @@ body:has(#calendar[open])::after {
   background: #001e19aa;
   backdrop-filter: blur(5px);
 }
-body:has(#calendar[open])::after {
+#settingsViewport:has(#calendar[open], #resetWins[open])::after {
   z-index: 12;
 }
 #login {
   padding: 24px;
 }
 #panel {
-  width: min(680px, 96vw);
+  width: min(
+    680px,
+    calc(var(--dialog-width, 100vw) * 0.96),
+    calc(100vw - 2 * max(env(safe-area-inset-left), env(safe-area-inset-right)))
+  );
   height: min(910px, 94vh);
-  height: clamp(250px, calc(var(--dialog-height, 100dvh) * 0.94), 910px);
+  height: min(910px, calc(var(--dialog-height, 100dvh) * 0.94));
   display: grid;
   grid-template-rows: auto auto minmax(0, 1fr) auto;
 }
@@ -432,6 +469,8 @@ nav button.on {
   border-color: #0c795b;
 }
 #body {
+  min-height: 0;
+  min-width: 0;
   overflow: auto;
   padding: 0 5% 24px;
   overscroll-behavior: contain;
@@ -566,6 +605,54 @@ summary {
   background: #ffdfa0;
   color: #123b2e;
   border-color: #ffeaba;
+}
+.heading .resetWins {
+  color: #912c29;
+  border-color: #ebc6bf;
+  line-height: 1.15;
+}
+#resetWins {
+  width: min(440px, 94%);
+  padding: 22px 18px 18px;
+}
+#resetWins p {
+  text-wrap: balance;
+  margin: 0 0 18px;
+  font-size: 17px;
+  font-weight: bold;
+}
+#resetWins div {
+  display: flex;
+  gap: 8px;
+}
+#resetWins button {
+  flex: 1;
+  padding-inline: 4px;
+}
+#confirmWins {
+  color: white;
+  border-color: #9c302b;
+  background: #9c302b;
+}
+@media (max-width: 550px) {
+  #panel:has(#inventory) .heading {
+    padding-inline: 9px;
+    font-size: clamp(13px, 4vw, 17px);
+    white-space: nowrap;
+    gap: 4px;
+  }
+  .headingActions:has(.resetWins) {
+    gap: 4px;
+  }
+  .headingActions:has(.resetWins) button {
+    padding: 3px 6px;
+    font-size: clamp(13px, 3.65vw, 15px);
+  }
+  .heading .resetWins {
+    width: 7.2em;
+    white-space: normal;
+    word-break: keep-all;
+  }
 }
 .stockName {
   display: grid;
@@ -1248,7 +1335,8 @@ header .crest,
 #score > div:first-child span,
 #score #yards,
 .award strong {
-  font-family: Arial, 'Hiragino Kaku Gothic ProN', 'Noto Sans CJK JP', sans-serif;
+  font-family:
+    Arial, 'Hiragino Kaku Gothic ProN', 'Noto Sans CJK JP', sans-serif;
 }
 .premium .honour {
   order: -3;
@@ -1507,7 +1595,12 @@ header .crest,
   place-items: center;
   position: relative;
   border-radius: 12px;
-  background: radial-gradient(ellipse at 34% 25%, #35765d, #104936 60%, #062f24);
+  background: radial-gradient(
+    ellipse at 34% 25%,
+    #35765d,
+    #104936 60%,
+    #062f24
+  );
   box-shadow: inset 0 0 0 1px #073e31;
 }
 .ballStage::before {
@@ -1547,7 +1640,7 @@ header .crest,
   padding: 6px 0;
   min-height: 44px;
 }
-.ballControls label[for="ballSize"] {
+.ballControls label[for='ballSize'] {
   border: 0;
   padding-bottom: 0;
   min-height: 31px;
@@ -1594,7 +1687,7 @@ header .crest,
     padding: 0;
     border: none;
   }
-  .ballControls label[for="ballSize"],
+  .ballControls label[for='ballSize'],
   #ballSize {
     grid-column: 1 / -1;
   }

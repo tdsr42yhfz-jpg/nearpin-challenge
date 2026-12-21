@@ -26,6 +26,16 @@ let config = structuredClone(defaults),
   Y,
   scale,
   back = new Image()
+// Migrate only prize definitions, never the historical distribution records.
+function updatePrizeNames(settings) {
+  let changed = false
+  for (const grade of settings.grades) {
+    if (!grade.item.includes('練習ボール')) continue
+    grade.item = grade.item.replaceAll('練習ボール', 'レンジボール')
+    changed = true
+  }
+  return changed
+}
 const openDB = indexedDB.open('nearpin-event', 1)
 openDB.onupgradeneeded = () => {
   openDB.result.createObjectStore('data')
@@ -43,7 +53,12 @@ openDB.onsuccess = () => {
       rev = a.result.rev
     }
     logs = b.result
-    reset()
+    if (a.result && !a.result.rangeNames && updatePrizeNames(config)) {
+      commit(config).then(reset, (error) => {
+        reset()
+        message(error.message)
+      })
+    } else reset()
   }
 }
 function commit(next, entry = null, replacement = null) {
@@ -67,7 +82,7 @@ function commit(next, entry = null, replacement = null) {
         tx.abort()
         return
       }
-      data.put({ config: next, rev: rev + 1 }, 'current')
+      data.put({ config: next, rev: rev + 1, rangeNames: true }, 'current')
       if (entry) history.add(entry)
       if (replacement) {
         history.clear()
@@ -197,7 +212,18 @@ function resize() {
       'px'
   paint()
 }
-window.addEventListener('resize', resize)
+// Coalesce resize storms behind the open settings panel. Reallocating
+// the high-DPI game canvas on every keyboard event delays touch handling.
+let courseFrame
+function resizeCourse() {
+  if (courseFrame) return
+  courseFrame = requestAnimationFrame(() => {
+    courseFrame = 0
+    if (W !== game.clientWidth || H !== game.clientHeight) resize()
+  })
+}
+window.addEventListener('resize', resizeCourse)
+new ResizeObserver(resizeCourse).observe(game)
 function oval(g, x, y, a, b, color) {
   g.fillStyle = color
   g.beginPath()
@@ -284,13 +310,16 @@ function paint() {
     opening = game.classList.contains('opening'),
     w = Math.max(W, H * (premium ? Math.min(1.28, W / H + 0.38) : 0.94)),
     h = H
+  // The sunset and floodlit images share the standard course's cup centre.
+  // Draw the pin, cup and guide in the same image space as the tee camera.
+  const standardGreen = !c.background && (c.theme === 3 || c.theme === 4)
   const pin = premium
     ? H * 0.522
     : H *
       [
         0.492, 0.54, 0.54, 0.54, 0.54, 0.512, 0.512, 0.512, 0.512, 0.54, 0.54,
         0.54,
-      ][c.theme]
+      ][standardGreen ? 0 : c.theme]
   g.fillStyle = '#459343'
   g.fillRect(0, 0, W, H)
   if (back.complete && back.naturalWidth) g.drawImage(back, X - w / 2, 0, w, h)

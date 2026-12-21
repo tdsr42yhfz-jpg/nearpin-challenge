@@ -56,7 +56,7 @@ const defaults = {
   pin: '',
   grades: [100, 50, 30, 20, 10, 5].map((balls, i) => ({
     name: i ? i + '等' : '特賞',
-    item: '練習ボール',
+    item: 'レンジボール',
     balls,
     max: [0, 0.3, 1, 3, 5, null][i],
     weight: [1, 4, 10, 15, 30, 40][i],

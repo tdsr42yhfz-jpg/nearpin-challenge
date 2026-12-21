@@ -175,24 +175,34 @@ function validate() {
       (Number.isFinite(total(draft)) ? +total(draft).toFixed(6) : '—') +
       '%'
 }
-// Keep the same dialog and controls mounted across iOS viewport changes.
-// Use fixed dialogs with a non-interactive scrim. Native modal backdrops live
-// in a separate top layer whose hit region can lag the visual viewport.
+// Settings share a single hit-test surface. Keep the controls mounted while
+// Safari updates the layout viewport, visible area and keyboard independently.
+const viewportLayer = $('settingsViewport')
+const resetDialog = $('resetWins')
+const dialogs = [admin, cal, resetDialog]
+function syncDialogs() {
+  game.inert = admin.open
+  admin.inert = cal.open || resetDialog.open
+}
 function openSettingsDialog(dialog) {
   dialog.setAttribute('aria-modal', 'true')
   dialog.show()
-  game.inert = true
-  admin.inert = cal.open
+  syncDialogs()
   layoutSettings()
+  queueLayout()
 }
-for (const dialog of [admin, cal]) {
+for (const dialog of dialogs) {
   dialog.addEventListener('close', () => {
-    game.inert = admin.open
-    admin.inert = cal.open
+    syncDialogs()
     if (admin.open) queueLayout()
+    else {
+      cancelAnimationFrame(layoutFrame)
+      layoutFrame = 0
+      clearTimeout(settleTimer)
+      clearTimeout(finalTimer)
+    }
   })
 }
-// Non-modal dialog.show() leaves Escape handling to the page.
 document.addEventListener('keydown', (event) => {
   if (
     !admin.open ||
@@ -202,58 +212,82 @@ document.addEventListener('keydown', (event) => {
   )
     return
   event.preventDefault()
-  const dialog = cal.open ? cal : admin
+  const dialog = resetDialog.open ? resetDialog : cal.open ? cal : admin
   if (dialog.dispatchEvent(new Event('cancel', { cancelable: true })))
     dialog.close()
 })
 
-let layoutFrame, settleTimer
+let layoutFrame, settleTimer, finalTimer, lastBounds
 function layoutSettings() {
   if (!admin.open) return
-  const viewport = window.visualViewport
-  // Leave rotation sizing to CSS. Only override dvh for an on-screen keyboard.
-  const keyboard =
-    viewport &&
-    Math.abs(viewport.scale - 1) < 0.01 &&
-    viewport.height > 0 &&
-    viewport.height < window.innerHeight - 1
-  for (const dialog of [admin, cal]) {
-    if (!dialog.open) continue
-    if (keyboard) {
-      dialog.style.setProperty('--dialog-top', viewport.offsetTop + 'px')
-      dialog.style.setProperty('--dialog-height', viewport.height + 'px')
-    } else {
-      dialog.style.removeProperty('--dialog-top')
-      dialog.style.removeProperty('--dialog-height')
-    }
-  }
-  const scroller = cal.open ? cal : $('body')
-  if (!scroller) return
+  const v = window.visualViewport
+  const width = document.documentElement.clientWidth || innerWidth
+  const height = document.documentElement.clientHeight || innerHeight
+  // A stale landscape width cannot be a portrait keyboard. Ignore the
+  // inconsistent pair until both dimensions fit the current layout viewport.
+  const usable =
+    v &&
+    v.width > 0 &&
+    v.height > 0 &&
+    v.width <= width + 1 &&
+    v.height <= height + 1
+  const w = usable ? Math.min(width, v.width) : width
+  const h = usable ? Math.min(height, v.height) : height
+  const x = usable ? clamp(v.offsetLeft, 0, width - w) : 0
+  const y = usable ? clamp(v.offsetTop, 0, height - h) : 0
+  const bounds = [x, y, w, h].join(',')
+  if (lastBounds === bounds) return
+  cancelHold?.()
+  lastBounds = bounds
+  // Never pin a full-size viewport to the old orientation in pixels.
+  // CSS follows rotation immediately, even before Safari dispatches resize.
+  viewportLayer.classList.toggle('shortViewport', h < 285)
+  const style = viewportLayer.style
+  style.left = x ? x + 'px' : ''
+  style.top = y ? y + 'px' : ''
+  style.width = w < width - 1 ? w + 'px' : ''
+  style.height = h < height - 1 ? h + 'px' : ''
+  style.setProperty('--dialog-width', style.width)
+  style.setProperty('--dialog-height', style.height)
+  const scroller = cal.open ? cal : h < 285 || $('login') ? admin : $('body')
+  if (!scroller || resetDialog.open) return
   const focus = document.activeElement
   if (!scroller.contains(focus) || !focus.matches('input,select,textarea'))
     return
   const rect = focus.getBoundingClientRect(),
-    bounds = scroller.getBoundingClientRect()
-  if (rect.top < bounds.top) scroller.scrollTop += rect.top - bounds.top
-  else if (rect.bottom > bounds.bottom)
-    scroller.scrollTop += rect.bottom - bounds.bottom
+    area = scroller.getBoundingClientRect()
+  if (rect.top < area.top) scroller.scrollTop += rect.top - area.top
+  else if (rect.bottom > area.bottom)
+    scroller.scrollTop += rect.bottom - area.bottom
 }
 function queueLayout() {
-  if (!admin.open) return
-  cancelAnimationFrame(layoutFrame)
-  layoutFrame = requestAnimationFrame(layoutSettings)
+  if (!admin.open || layoutFrame) return
+  layoutFrame = requestAnimationFrame(() => {
+    layoutFrame = 0
+    layoutSettings()
+  })
 }
 function viewportChanged() {
   if (!admin.open) return
   queueLayout()
-  // Safari may report the old viewport during the rotation animation.
+  // iOS may settle after the last resize event, including in standalone mode.
   clearTimeout(settleTimer)
-  settleTimer = setTimeout(queueLayout, 300)
+  clearTimeout(finalTimer)
+  settleTimer = setTimeout(queueLayout, 160)
+  finalTimer = setTimeout(queueLayout, 850)
+}
+function rotateSettings() {
+  cancelHold?.()
+  viewportChanged()
 }
 window.addEventListener('resize', viewportChanged)
-window.addEventListener('orientationchange', viewportChanged)
+window.addEventListener('orientationchange', rotateSettings)
+window.screen.orientation?.addEventListener('change', rotateSettings)
+window.addEventListener('pageshow', viewportChanged)
+document.addEventListener('visibilitychange', viewportChanged)
 window.visualViewport?.addEventListener('resize', viewportChanged)
 window.visualViewport?.addEventListener('scroll', queueLayout)
+new ResizeObserver(viewportChanged).observe(game)
 
 $('gear').onclick = () => {
   if (!['ready', 'empty'].includes(state) || shots.length || drag) return
@@ -291,7 +325,10 @@ function render(keep = false) {
   admin.innerHTML =
     '<div id="panel"><div class="heading">管理者設定' +
     '<div class="headingActions">' +
-    (tab === 0 ? btn('一括補充', 'refillAll()', 'refill') : '') +
+    (tab === 0
+      ? '<button class="resetWins" onclick="askResetWins()">当選済み<wbr>一括リセット</button>' +
+        btn('一括補充', 'refillAll()', 'refill')
+      : '') +
     btn('閉じる', 'admin.close()') +
     '</div>' +
     '</div><nav>' +
@@ -860,6 +897,29 @@ admin.addEventListener('cancel', (e) => {
 })
 admin.addEventListener('close', () => cancelHold?.())
 
+function askResetWins() {
+  if (stockSaving || cancelHold || resetDialog.open) return
+  openSettingsDialog(resetDialog)
+  resetDialog.querySelector('button').focus({ preventScroll: true })
+}
+function resetAllWins() {
+  if (!resetDialog.open || stockSaving) return
+  resetDialog.close()
+  syncDialogs()
+  // Persist only the counts. Keep unsaved editor changes in the draft.
+  const next = structuredClone(config)
+  const before = draft.grades.map((g) => g.won)
+  for (const grade of next.grades) grade.won = 0
+  for (const grade of draft.grades) grade.won = 0
+  saveInventory(
+    next,
+    () => {
+      draft.grades.forEach((g, i) => (g.won = before[i]))
+    },
+    true,
+  )
+}
+
 function refillAll() {
   if (
     stockSaving ||
@@ -943,7 +1003,11 @@ function hold(e, i) {
     started = false
   const events = new AbortController()
   const opts = { signal: events.signal }
-  handle.setPointerCapture(id)
+  try {
+    handle.setPointerCapture(id)
+  } catch {
+    return
+  }
   const timer = setTimeout(() => {
     if (!source.isConnected) return finish(false)
     started = true
@@ -998,7 +1062,10 @@ function hold(e, i) {
     clearTimeout(timer)
     cancelAnimationFrame(frame)
     cancelHold = null
-    if (handle.hasPointerCapture(id)) handle.releasePointerCapture(id)
+    // Rotation may have already invalidated the pointer in Safari.
+    try {
+      if (handle.hasPointerCapture(id)) handle.releasePointerCapture(id)
+    } catch {}
     if (!started) return
     inventory.classList.remove('moving')
     source.classList.remove('lifted')
@@ -1393,7 +1460,7 @@ function csv() {
 }
 function backup() {
   download(
-    JSON.stringify({ version: 1, config, logs }),
+    JSON.stringify({ version: 1, rangeNames: true, config, logs }),
     'application/json',
     'json',
   )
@@ -1427,8 +1494,10 @@ async function restore(input) {
       )
     )
       throw Error()
-    if (confirm('保存済み設定と全履歴を上書きしますか？'))
+    if (confirm('保存済み設定と全履歴を上書きしますか？')) {
+      if (!data.rangeNames) updatePrizeNames(data.config)
       await replaceData(data.config, data.logs)
+    }
   } catch {
     alert('このバックアップは読み込めません')
   }

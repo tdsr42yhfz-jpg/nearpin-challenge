@@ -41,6 +41,12 @@
 <div id="notice" hidden></div>
 <section id="result" hidden></section>
 </main>
+<div id="settingsViewport">
 <dialog id="admin"></dialog><dialog id="calendar"></dialog>
+<dialog id="resetWins" aria-labelledby="resetQuestion">
+<p id="resetQuestion">すべての等級の当選済み個数を0に戻しますか？</p>
+<div><button onclick="resetDialog.close()" autofocus>キャンセル</button><button id="confirmWins" onclick="resetAllWins()">リセットする</button></div>
+</dialog>
+</div>
 <script src="engine.js"></script><script src="year.js"></script><script src="ball.js"></script><script src="game.js"></script><script src="admin.js"></script>
 </html>
