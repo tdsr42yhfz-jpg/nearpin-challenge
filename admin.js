@@ -1,0 +1,893 @@
+'use strict'
+let draft,
+  tab,
+  sortDrag,
+  filter = {},
+  pending = 0
+const cal = $('calendar'),
+  labels = ['景品・在庫', 'イベント設定', '基本設定']
+const btn = (name, fn, cls = '') =>
+  '<button class="' + cls + '" onclick="' + fn + '">' + esc(name) + '</button>'
+const options = (list, selected) =>
+  list
+    .map(
+      (v, i) =>
+        '<option value="' +
+        i +
+        '" ' +
+        (selected === i ? 'selected' : '') +
+        '>' +
+        esc(v) +
+        '</option>',
+    )
+    .join('')
+const select = (k, label, list) =>
+  '<label>' +
+  label +
+  '<select onchange="draft.' +
+  k +
+  '=+this.value;render(true)">' +
+  options(list, draft[k]) +
+  '</select></label>'
+function fieldInput(k, label, min, max, step = 1, i = -1) {
+  const obj = i < 0 ? draft : draft.grades[i],
+    v = obj[k],
+    type =
+      typeof v === 'boolean'
+        ? 'checkbox'
+        : typeof v === 'number'
+          ? 'number'
+          : k === 'pin'
+            ? 'password'
+            : 'text'
+  const attr =
+    type === 'checkbox'
+      ? v
+        ? 'checked'
+        : ''
+      : type === 'number'
+        ? 'inputmode="decimal" min="' +
+          min +
+          '" max="' +
+          max +
+          '" step="' +
+          step +
+          '" value="' +
+          v +
+          '"'
+        : 'value="' + esc(v) + '" maxlength="' + (max || 32) + '"'
+  return (
+    '<label>' +
+    label +
+    '<input type="' +
+    type +
+    '" ' +
+    attr +
+    ' oninput="edit(this,\'' +
+    k +
+    "'," +
+    i +
+    ')"></label>'
+  )
+}
+function edit(el, k, i) {
+  const obj = i < 0 ? draft : draft.grades[i]
+  obj[k] =
+    el.type === 'number'
+      ? el.valueAsNumber
+      : el.type === 'checkbox'
+        ? el.checked
+        : el.value
+  if (k === 'limited') render(true)
+  if (i >= 0 && obj.limited)
+    $('remain' + i).textContent = Math.max(0, obj.limit + obj.extra - obj.won)
+  validate()
+}
+function valid(c) {
+  if (!c || !Array.isArray(c.grades) || c.grades.length < 2)
+    return '等級を2つ以上設定してください'
+  for (const k of Object.keys(defaults))
+    if (typeof c[k] !== typeof defaults[k]) return '設定形式を確認してください'
+  if (!c.title.trim()) return 'イベント名を入力してください'
+  if (c.pin && !/^\d{4,8}$/.test(c.pin))
+    return 'PINは数字4〜8桁で設定してください'
+  if (c.start && c.end && c.end < c.start) return '開催期間が正しくありません'
+  for (const k of ['logo', 'background', 'cover'])
+    if (
+      c[k] &&
+      !/^data:image\/(png|jpeg|webp);base64,[a-zA-Z0-9+/=]+$/.test(c[k])
+    )
+      return '画像形式を確認してください'
+  for (const k of ['start', 'end'])
+    if (c[k] && !/^\d{4}-\d\d-\d\d$/.test(c[k])) return '日付を確認してください'
+  for (const [k, min, max, step = 1] of limits) {
+    const n = c[k]
+    if (
+      !Number.isFinite(n) ||
+      n < min ||
+      n > max ||
+      Math.abs(n / step - Math.round(n / step)) > 1e-6
+    )
+      return '基本設定の数値を確認してください'
+  }
+  const names = new Set()
+  for (const [i, g] of c.grades.entries()) {
+    if (
+      !g.name.trim() ||
+      names.has(g.name.trim()) ||
+      !g.item.trim() ||
+      !Object.hasOwn(colors, g.color)
+    )
+      return '等級名の重複・空欄を確認してください'
+    names.add(g.name.trim())
+    if (
+      i === 0
+        ? g.max !== 0
+        : i === c.grades.length - 1
+          ? g.max !== null
+          : !Number.isFinite(g.max) ||
+            g.max <= c.grades[i - 1].max ||
+            g.max > 100 ||
+            g.max < 0.05
+    )
+      return '距離は重複せず上から昇順にしてください（0.05〜100 m）'
+    if (
+      ![g.balls, g.won, g.limit, g.extra].every(
+        (x) => Number.isSafeInteger(x) && x >= 0 && x <= 99999999,
+      ) ||
+      !Number.isFinite(g.weight) ||
+      g.weight < 0 ||
+      g.weight > 100
+    )
+      return '球数・個数・確率を確認してください'
+  }
+  if (c.mode === 2 && Math.abs(total(c) - 100) > 1e-8)
+    return '抽選確率の合計を100%にしてください'
+  return ''
+}
+const limits = [
+  ['mode', 0, 2],
+  ['theme', 0, 11],
+  ['yards', 10, 250],
+  ['count', 1, 999],
+  ['sensitivity', 10, 300],
+  ['assist', 0, 2],
+  ['radius', 3, 30, 0.5],
+  ['slope', -8, 8, 0.1],
+  ['dir', 0, 315, 45],
+  ['speed', 0, 25, 0.5],
+  ['delay', 0, 60, 0.1],
+  ['seconds', 1, 3600],
+]
+const total = (c) => c.grades.reduce((s, g) => s + g.weight, 0)
+function validate() {
+  const error = valid(draft)
+  $('error').textContent = error
+  $('save').disabled = !!error || pending > 0
+  if ($('sum'))
+    $('sum').textContent =
+      '抽選確率 合計 ' +
+      (Number.isFinite(total(draft)) ? +total(draft).toFixed(6) : '—') +
+      '%'
+}
+$('gear').onclick = () => {
+  if (!['ready', 'empty'].includes(state) || shots.length || drag) return
+  admin.showModal()
+  if (config.pin) {
+    admin.innerHTML =
+      '<form id="login"><h2>管理者PIN</h2><input type="password" inputmode="numeric" maxlength="8" aria-label="管理者PIN"><p></p><button class="primary">確認</button> ' +
+      btn('キャンセル', 'admin.close()') +
+      '</form>'
+    const f = $('login')
+    f.querySelector('input').focus()
+    f.onsubmit = (e) => {
+      e.preventDefault()
+      if (f.querySelector('input').value === config.pin) enter()
+      else f.querySelector('p').textContent = 'PINが違います'
+    }
+  } else enter()
+}
+function enter() {
+  draft = structuredClone(config)
+  tab = 2
+  filter = { period: 0 }
+  render()
+}
+function render(keep = false) {
+  const scroll = keep ? $('body')?.scrollTop : 0
+  admin.innerHTML =
+    '<div id="panel"><div class="heading">管理者設定' +
+    btn('閉じる', 'admin.close()') +
+    '</div><nav>' +
+    labels
+      .map((v, i) => btn(v, 'tab=' + i + ';render()', tab === i ? 'on' : ''))
+      .join('') +
+    '</nav><div id="body">' +
+    [prizes, eventForm, basic][tab]() +
+    '</div><footer><div><span id="error"></span>' +
+    (tab === 0 ? '<b id="sum"></b>' : '') +
+    '</div><button class="primary" id="save" onclick="save()">設定を保存</button></footer></div>'
+  if (tab === 2) report()
+  $('body').scrollTop = scroll || 0
+  validate()
+}
+async function save() {
+  $('save').disabled = true
+  try {
+    await commit(draft)
+    admin.close()
+    reset()
+  } catch (e) {
+    alert(e.message)
+    validate()
+  }
+}
+function basic() {
+  const f = fieldInput
+  return (
+    '<h3>チャレンジ</h3>' +
+    select(
+      'mode',
+      'モード',
+      modes.map((m) => m + 'モード'),
+    ) +
+    '<div>難易度<div class="row">' +
+    [30, 50, 100]
+      .map((n, i) =>
+        btn(
+          ['やさしい', 'ふつう', 'むずかしい'][i] + ' ' + n + ' yd',
+          'draft.yards=' + n + ';render(true)',
+          draft.yards === n ? 'on' : '',
+        ),
+      )
+      .join('') +
+    '</div></div>' +
+    f('yards', 'ピンまで（yd）', 10, 250) +
+    '<div class="row">' +
+    [1, 2, 3, 5]
+      .map((n) =>
+        btn(
+          n + '球',
+          'draft.count=' + n + ';render(true)',
+          draft.count === n ? 'on' : '',
+        ),
+      )
+      .join('') +
+    '</div>' +
+    f('count', '1人あたりの球数', 1, 999) +
+    f('sensitivity', 'フリック感度（%）', 10, 300) +
+    (draft.mode === 1
+      ? select('assist', 'アシストの強さ', ['弱', '中', '強']) +
+        '<small>方向と飛距離を補正し、弱いショットを補助して飛びすぎを抑えます。</small>' +
+        f('guide', 'ピン方向ガイド') +
+        f('tutorial', 'フリックのお手本')
+      : '') +
+    '<h3>コース</h3>' +
+    f('radius', 'グリーン半径（m）', 3, 30, 0.5) +
+    f('slope', '傾斜（−左 / ＋右、%）', -8, 8, 0.1) +
+    f('sand', 'バンカー') +
+    f('wind', '風') +
+    '<label>風の向き<select onchange="draft.dir=45*this.selectedIndex">' +
+    options(
+      [
+        '↑ 追い風',
+        '↗ 右奥',
+        '→ 右',
+        '↘ 右手前',
+        '↓ 向かい風',
+        '↙ 左手前',
+        '← 左',
+        '↖ 左奥',
+      ],
+      draft.dir / 45,
+    ) +
+    '</select></label>' +
+    f('speed', '風速（m/s）', 0, 25, 0.5) +
+    '<h3>サウンド・結果画面</h3>' +
+    f('sound', '効果音') +
+    f('music', 'BGM') +
+    f('fx', '当選演出') +
+    f('delay', 'タップ解禁まで（秒）', 0, 60, 0.1) +
+    f('auto', '自動で最初に戻る') +
+    f('seconds', '結果表示時間（秒）', 1, 3600) +
+    '<h3>端末管理</h3><small>PINは誤操作防止用です。空欄で解除できます。</small>' +
+    f('pin', '管理者PIN', 0, 8) +
+    '<details ontoggle="if(this.open)this.scrollIntoView()"><summary>履歴・集計・CSV出力</summary><div id="search"></div><div id="data"></div></details>' +
+    '<details><summary>バックアップとリセット</summary><p>保存済みの設定・PIN・画像・在庫・全履歴が含まれます。ファイルは安全に保管してください。</p>' +
+    btn('バックアップを保存', 'backup()') +
+    '<label>復元<input type="file" accept=".json" onchange="restore(this)"></label><p>リセットはすぐに反映されます。</p>' +
+    btn('履歴・当選個数をリセット', 'clearHistory()', 'danger') +
+    '</details>'
+  )
+}
+function eventForm() {
+  const f = fieldInput
+  return (
+    '<h3>イベント情報</h3>' +
+    f('title', 'イベント名', 0, 24) +
+    f('sub', 'サブタイトル', 0, 36) +
+    select('theme', 'コーステーマ', themes) +
+    f('store', '店舗名') +
+    f('brand', '店舗名・ロゴを表示') +
+    '<h3>開催期間</h3>' +
+    dates('draft') +
+    f('period', '開催期間を表示') +
+    '<h3>画像</h3>' +
+    ['cover', 'background', 'logo']
+      .map(
+        (k, i) =>
+          '<div class="file">' +
+          ['カバー画像（結果画面）', '背景画像（コース）', '店舗ロゴ'][i] +
+          (draft[k]
+            ? '<img src="' +
+              draft[k] +
+              '">' +
+              btn('削除', 'delete draft.' + k + ';render(true)', 'danger')
+            : '') +
+          '<input type="file" accept="image/*" onchange="upload(this,\'' +
+          k +
+          '\')"></div>',
+      )
+      .join('')
+  )
+}
+async function upload(el, key) {
+  const file = el.files[0]
+  if (!file) return
+  pending++
+  validate()
+  const img = new Image(),
+    url = URL.createObjectURL(file),
+    owner = draft
+  try {
+    img.src = url
+    await img.decode()
+    const c = document.createElement('canvas'),
+      k = Math.min(1, 1920 / Math.max(img.width, img.height))
+    c.width = img.width * k
+    c.height = img.height * k
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height)
+    owner[key] = c.toDataURL('image/webp', 0.91)
+  } catch {
+    alert('画像を読み込めませんでした')
+  } finally {
+    URL.revokeObjectURL(url)
+    pending--
+    if (owner === draft) render(true)
+  }
+}
+function prizes() {
+  return (
+    '<p>上から順に判定します。≡ を長押しして移動すると、距離枠を保ったまま景品と在庫が移動します。</p>' +
+    draft.grades
+      .map((g, i) => {
+        const f = (k, l) => fieldInput(k, l, 0, 99999999, 1, i)
+        return (
+          '<section class="tier" data-index="' +
+          i +
+          '" style="border-left-color:' +
+          colors[g.color] +
+          '"><div class="row"><button class="grip" onpointerdown="hold(event,' +
+          i +
+          ')" aria-label="長押しで移動">≡</button><b>' +
+          (i === 0
+            ? 'ホールインワン'
+            : g.max === null
+              ? '上記以外'
+              : i + ' 番目の距離枠') +
+          '</b>' +
+          btn('↑', 'moveGrade(' + i + ',' + (i - 1) + ')') +
+          btn('↓', 'moveGrade(' + i + ',' + (i + 1) + ')') +
+          (draft.grades.length > 2
+            ? btn(
+                '削除',
+                'draft.grades.splice(' + i + ',1);normalize();render(true)',
+                'danger',
+              )
+            : '') +
+          '</div>' +
+          f('name', '等級名') +
+          f('item', '景品') +
+          f('balls', '配布球数') +
+          (i && g.max !== null
+            ? fieldInput('max', '距離（m 以内）', 0.05, 100, 0.01, i)
+            : '') +
+          fieldInput('weight', '抽選確率（%）', 0, 100, 0.01, i) +
+          '<label>カラー<select onchange="draft.grades[' +
+          i +
+          '].color=this.value;render(true)">' +
+          Object.keys(colors)
+            .map(
+              (v) =>
+                '<option ' +
+                (v === g.color ? 'selected' : '') +
+                '>' +
+                v +
+                '</option>',
+            )
+            .join('') +
+          '</select></label>' +
+          f('limited', '個数を制限') +
+          (g.limited
+            ? f('limit', '初期個数') + f('extra', '補充数（累計）')
+            : '') +
+          '<p>当選済み ' +
+          g.won +
+          ' 個　残り <b id="remain' +
+          i +
+          '">' +
+          (g.limited ? Math.max(0, g.limit + g.extra - g.won) : '無制限') +
+          '</b></p>' +
+          btn('在庫を初期値に戻す', 'resetGrade(' + i + ')') +
+          '</section>'
+        )
+      })
+      .join('') +
+    btn('＋ 等級を追加', 'addGrade()')
+  )
+}
+function resetGrade(i) {
+  if (confirm('補充数と当選済み個数を0に戻しますか？')) {
+    Object.assign(draft.grades[i], { won: 0, extra: 0 })
+    render(true)
+  }
+}
+function normalize() {
+  draft.grades[0].max = 0
+  draft.grades.at(-1).max = null
+}
+function addGrade() {
+  const a = draft.grades
+  a.splice(-1, 0, {
+    ...defaults.grades[4],
+    name: '新等級' + a.length,
+    max: a.at(-2).max + 1,
+    weight: 0,
+  })
+  render(true)
+  $('body').scrollTop = $('body').scrollHeight
+}
+function moveGrade(i, j) {
+  const a = draft.grades
+  if (i === j || !a[j]) return
+  const max = a.map((g) => g.max)
+  a.splice(j, 0, ...a.splice(i, 1))
+  a.forEach((g, k) => (g.max = max[k]))
+  render(true)
+}
+function hold(e, i) {
+  const el = e.currentTarget,
+    body = $('body')
+  el.setPointerCapture(e.pointerId)
+  let ready = false,
+    j = i,
+    y = e.clientY
+  const wait = setTimeout(() => {
+    ready = true
+    el.classList.add('on')
+  }, 380)
+  const scroll = setInterval(() => {
+    if (!ready) return
+    const b = body.getBoundingClientRect()
+    body.scrollTop += y > b.bottom - 55 ? 18 : y < b.top + 55 ? -18 : 0
+    for (const row of body.querySelectorAll('.tier')) {
+      const r = row.getBoundingClientRect(),
+        hit = y >= r.top && y < r.bottom
+      row.classList.toggle('target', hit)
+      if (hit) j = +row.dataset.index
+    }
+  }, 30)
+  el.onpointermove = (ev) => {
+    y = ev.clientY
+  }
+  el.onlostpointercapture = () => {
+    clearTimeout(wait)
+    clearInterval(scroll)
+    if (ready) {
+      if (i === j) render(true)
+      else moveGrade(i, j)
+    }
+  }
+}
+const dayKey = (d) =>
+  [
+    d.getFullYear(),
+    String(d.getMonth() + 1).padStart(2, '0'),
+    String(d.getDate()).padStart(2, '0'),
+  ].join('-')
+function dates(owner) {
+  const obj = owner === 'draft' ? draft : filter
+  return ['start', 'end']
+    .map(
+      (k, i) =>
+        '<div class="row">' +
+        (i ? '終了日' : '開始日') +
+        btn(obj[k] || '日付を選択', 'choose(' + owner + ",'" + k + "')") +
+        btn('×', 'setDay(' + owner + ",'" + k + "','')") +
+        '</div>',
+    )
+    .join('')
+}
+function setDay(obj, k, value) {
+  if (incorrect(obj, k, value)) return
+  obj[k] = value
+  if (obj === draft) render(true)
+  else report()
+}
+function incorrect(obj, k, value) {
+  return (
+    value &&
+    (k === 'start'
+      ? obj.end && obj.end < value
+      : obj.start && obj.start > value)
+  )
+}
+let dateState
+function choose(obj, k) {
+  const selected = obj[k] || dayKey(new Date())
+  dateState = {
+    obj,
+    k,
+    selected,
+    date: new Date(selected.slice(0, 7) + '-01T12:00:00'),
+  }
+  drawCalendar()
+  cal.showModal()
+}
+function drawCalendar() {
+  const { obj, k, selected, date } = dateState,
+    y = date.getFullYear(),
+    m = date.getMonth(),
+    today = dayKey(new Date())
+  let html =
+    '<div class="row">' +
+    btn('‹', 'month(-1)') +
+    '<select aria-label="年" onchange="dateState.date.setFullYear(+this.value);drawCalendar()">' +
+    Array.from(
+      { length: 101 },
+      (_, i) =>
+        '<option value="' +
+        (y + i - 50) +
+        '" ' +
+        (i === 50 ? 'selected' : '') +
+        '>' +
+        (y + i - 50) +
+        '年</option>',
+    ).join('') +
+    '</select><select aria-label="月" onchange="dateState.date.setMonth(+this.value);drawCalendar()">' +
+    options(
+      Array.from({ length: 12 }, (_, i) => i + 1 + '月'),
+      m,
+    ) +
+    '</select>' +
+    btn('›', 'month(1)') +
+    '</div><div class="grid">'
+  html +=
+    [...'日月火水木金土'].map((s) => '<span>' + s + '</span>').join('') +
+    '<i></i>'.repeat(date.getDay())
+  for (let i = 1; i <= new Date(y, m + 1, 0).getDate(); i++) {
+    const v = dayKey(new Date(y, m, i))
+    html +=
+      '<button ' +
+      (incorrect(obj, k, v) ? 'disabled' : '') +
+      ' class="' +
+      (selected === v ? 'on' : today === v ? 'today' : '') +
+      '" onclick="dateState.selected=\'' +
+      v +
+      '\';drawCalendar()">' +
+      i +
+      '</button>'
+  }
+  cal.innerHTML =
+    html +
+    '</div><div class="row">' +
+    btn('今日', 'goToday()') +
+    btn('クリア', "acceptDay('')") +
+    btn('キャンセル', 'cal.close()') +
+    btn('決定', 'acceptDay(dateState.selected)', 'primary') +
+    '</div>'
+}
+function month(n) {
+  dateState.date.setMonth(dateState.date.getMonth() + n)
+  drawCalendar()
+}
+function goToday() {
+  const d = new Date()
+  dateState.selected = dayKey(d)
+  d.setDate(1)
+  dateState.date = d
+  drawCalendar()
+}
+function acceptDay(v) {
+  const { obj, k } = dateState
+  if (incorrect(obj, k, v)) {
+    alert('終了日は開始日以降を指定してください')
+    return
+  }
+  cal.close()
+  setDay(obj, k, v)
+}
+const periods = ['全期間', '今日', '昨日', '今週', '今月', '期間指定']
+function range() {
+  const d = new Date(),
+    today = dayKey(d)
+  switch (filter.period) {
+    case 1:
+      return [today, today]
+    case 2:
+      d.setDate(d.getDate() - 1)
+      return [dayKey(d), dayKey(d)]
+    case 3:
+      d.setDate(d.getDate() - ((d.getDay() + 6) % 7))
+      return [dayKey(d), today]
+    case 4:
+      return [today.slice(0, 8) + '01', today]
+    case 5:
+      return [filter.start, filter.end]
+    default:
+      return []
+  }
+}
+function filtered() {
+  const [a, b] = range()
+  return logs.filter((r) => {
+    const date = dayKey(new Date(r.time))
+    return (
+      (!a || date >= a) &&
+      (!b || date <= b) &&
+      (!filter.grade || r.grade === filter.grade) &&
+      (filter.mode == null || r.mode === filter.mode) &&
+      (!filter.word || r.item.toLowerCase().includes(filter.word.toLowerCase()))
+    )
+  })
+}
+function report() {
+  const names = [
+    ...new Set([
+      ...config.grades.map((g) => g.name),
+      ...logs.map((r) => r.grade),
+    ]),
+  ]
+  $('search').innerHTML =
+    '<div class="row">' +
+    periods
+      .map((s, i) =>
+        btn(
+          s,
+          'filter.period=' + i + ';report()',
+          filter.period === i ? 'on' : '',
+        ),
+      )
+      .join('') +
+    '</div>' +
+    (filter.period === 5 ? dates('filter') : '') +
+    '<div class="row">' +
+    names
+      .map((n, i) =>
+        btn(
+          n,
+          'filter.grade=namesForFilter[' + i + '];report()',
+          filter.grade === n ? 'on' : '',
+        ),
+      )
+      .join('') +
+    '</div><div class="row">' +
+    modes
+      .map((n, i) =>
+        btn(n, 'filter.mode=' + i + ';report()', filter.mode === i ? 'on' : ''),
+      )
+      .join('') +
+    btn('絞り込み解除', 'filter={period:0};report()') +
+    '</div><div class="row"><input placeholder="景品名で検索" value="' +
+    esc(filter.word || '') +
+    '" oninput="filter.word=this.value;stats()">' +
+    btn('検索クリア', "filter.word='';report()") +
+    '</div>' +
+    '<div class="row">' +
+    btn('日別', 'filter.month=false;report()', !filter.month ? 'on' : '') +
+    btn('月別', 'filter.month=true;report()', filter.month ? 'on' : '') +
+    btn('CSV出力', 'csv()') +
+    '</div>'
+  window.namesForFilter = names
+  stats()
+}
+function sum(rows, f) {
+  return rows.reduce((a, r) => a + f(r), 0)
+}
+function stats() {
+  const rows = filtered(),
+    n = rows.length,
+    today = dayKey(new Date()),
+    now = rows.filter((r) => dayKey(new Date(r.time)) === today)
+  const groups = new Map(),
+    counts = new Map()
+  for (const r of rows) {
+    const key = dayKey(new Date(r.time)).slice(0, filter.month ? 7 : 10)
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key).push(r)
+    counts.set(r.grade, (counts.get(r.grade) || 0) + 1)
+  }
+  const balls = (a) => sum(a, (r) => r.balls)
+  $('data').innerHTML =
+    '<h3>検索結果 ' +
+    n +
+    ' 件</h3><p>累計参加 ' +
+    n +
+    ' 回　 本日 ' +
+    now.length +
+    ' 回<br>累計ショット ' +
+    sum(rows, (r) => r.shots.length) +
+    ' 球<br>累計配布 ' +
+    balls(rows) +
+    ' 球　 本日 ' +
+    balls(now) +
+    ' 球<br>ホールインワン ' +
+    sum(rows, (r) => r.shots.filter((s) => !s.d).length) +
+    ' 回<br>平均 ' +
+    (n ? dist(sum(rows, (r) => r.best.d) / n) : '—') +
+    '　最短 ' +
+    (n ? dist(rows.reduce((v, r) => Math.min(v, r.best.d), Infinity)) : '—') +
+    '</p><p>' +
+    modes
+      .map((v, i) => v + ' ' + rows.filter((r) => r.mode === i).length + '回')
+      .join('　') +
+    '</p>' +
+    window.namesForFilter
+      .map(
+        (v) =>
+          esc(v) +
+          ' ' +
+          (counts.get(v) || 0) +
+          '回（' +
+          (((counts.get(v) || 0) * 100) / (n || 1)).toFixed(1) +
+          '%）',
+      )
+      .join('　') +
+    '<h3>期間別集計</h3>' +
+    [...groups]
+      .reverse()
+      .map(
+        ([k, a]) => k + '　参加 ' + a.length + ' 回　配布 ' + balls(a) + ' 球',
+      )
+      .join('<br>') +
+    '<h3>チャレンジ履歴</h3><div id="entries"></div>'
+  more(0, rows)
+}
+function more(from, rows = filtered()) {
+  $('next')?.remove()
+  $('entries').insertAdjacentHTML(
+    'beforeend',
+    rows
+      .slice()
+      .reverse()
+      .slice(from, from + 50)
+      .map(
+        (r) =>
+          '<p>' +
+          new Date(r.time).toLocaleString('ja-JP') +
+          '　' +
+          modes[r.mode] +
+          '<br>' +
+          r.shots.map((s) => dist(s.d)).join(' / ') +
+          '<br>ベスト ' +
+          dist(r.best.d) +
+          '　獲得 ' +
+          esc(r.grade) +
+          '<br>配布 ' +
+          esc(r.issued || 'スタッフ対応') +
+          ' ' +
+          esc(r.item) +
+          ' ' +
+          r.balls +
+          '球</p>',
+      )
+      .join('') +
+      (rows.length > from + 50
+        ? '<button id="next" onclick="more(' +
+          (from + 50) +
+          ')">次の50件</button>'
+        : ''),
+  )
+}
+function download(str, type, ext) {
+  const a = document.createElement('a')
+  a.download = 'ニアピン_' + dayKey(new Date()) + '.' + ext
+  a.href = URL.createObjectURL(new Blob([str], { type }))
+  document.body.append(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000)
+}
+function csv() {
+  const lines = [
+    [
+      '日時',
+      'モード',
+      '各ショット(m)',
+      'ベスト(m)',
+      '獲得等級',
+      '配布等級',
+      '配布景品',
+      '配布球数',
+    ],
+    ...filtered().map((r) => [
+      new Date(r.time).toLocaleString('ja-JP'),
+      modes[r.mode],
+      r.shots.map((p) => p.d.toFixed(4)).join(' / '),
+      r.best.d.toFixed(4),
+      r.grade,
+      r.issued,
+      r.item,
+      r.balls,
+    ]),
+  ]
+  download(
+    '\ufeff' +
+      lines
+        .map((row) =>
+          row
+            .map(
+              (v) =>
+                '"' +
+                String(v)
+                  .replace(/^([\s]*[=+@-])/, "'$1")
+                  .replaceAll('"', '""') +
+                '"',
+            )
+            .join(','),
+        )
+        .join('\r\n'),
+    'text/csv',
+    'csv',
+  )
+}
+function backup() {
+  download(
+    JSON.stringify({ version: 1, config, logs }),
+    'application/json',
+    'json',
+  )
+}
+async function replaceData(c, rows) {
+  try {
+    await commit(c, null, rows)
+    admin.close()
+    reset()
+  } catch (e) {
+    alert(e.message)
+  }
+}
+async function restore(input) {
+  if (!input.files.length) return
+  try {
+    const data = JSON.parse(await input.files[0].text())
+    if (
+      data.version !== 1 ||
+      valid(data.config) ||
+      !Array.isArray(data.logs) ||
+      !data.logs.every(
+        (r) =>
+          Number.isSafeInteger(r.time) &&
+          modes[r.mode] &&
+          typeof r.item === 'string' &&
+          typeof r.grade === 'string' &&
+          Number.isFinite(r.best.d) &&
+          Number.isSafeInteger(r.balls) &&
+          r.shots.every((s) => Number.isFinite(s.d)),
+      )
+    )
+      throw Error()
+    if (confirm('保存済み設定と全履歴を上書きしますか？'))
+      await replaceData(data.config, data.logs)
+  } catch {
+    alert('このバックアップは読み込めません')
+  }
+  input.value = ''
+}
+function clearHistory() {
+  if (!confirm('全履歴と当選個数を消去します。未保存の変更も破棄しますか？'))
+    return
+  const c = structuredClone(config)
+  c.grades.forEach((g) => (g.won = 0))
+  replaceData(c, [])
+}

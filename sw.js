@@ -1,0 +1,52 @@
+const prefix = 'nearpin-' + self.registration.scope + '-',
+  version = prefix + '3'
+const files = [
+  './',
+  'index.html',
+  'style.css',
+  'game.js',
+  'admin.js',
+  'engine.js',
+  'app.webmanifest',
+  'icon.png',
+  'small.png',
+  'turf.webp',
+  ...Array.from({ length: 13 }, (_, i) => i + '.webp'),
+]
+self.oninstall = (e) =>
+  e.waitUntil(
+    caches
+      .open(version)
+      .then((c) =>
+        c.addAll(files.map((f) => new Request(f, { cache: 'reload' }))),
+      ),
+  )
+self.onactivate = (e) =>
+  e.waitUntil(
+    caches
+      .keys()
+      .then((names) =>
+        Promise.all(
+          names
+            .filter((n) => n.startsWith(prefix) && n !== version)
+            .map((n) => caches.delete(n)),
+        ),
+      )
+      .then(() => self.clients.claim()),
+  )
+self.onfetch = (e) => {
+  if (
+    e.request.method !== 'GET' ||
+    !e.request.url.startsWith(self.registration.scope)
+  )
+    return
+  e.respondWith(
+    caches
+      .open(version)
+      .then(
+        async (c) =>
+          (await c.match(e.request, { ignoreSearch: true })) ||
+          fetch(e.request),
+      ),
+  )
+}
