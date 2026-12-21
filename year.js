@@ -83,7 +83,11 @@ let yearSprite
 function festiveBall() {
   if (yearSprite) return yearSprite
   yearSprite = ballSprite()
-  const g = yearSprite.getContext('2d')
+  yearLighting(yearSprite)
+  return yearSprite
+}
+function yearLighting(ball) {
+  const g = ball.getContext('2d')
   g.globalCompositeOperation = 'source-atop'
   const cast = g.createRadialGradient(-110, -160, 0, 0, 0, 240)
   cast.addColorStop(0, '#fff4beaa')
@@ -97,23 +101,6 @@ function festiveBall() {
     '#ffffff00',
   ])
   g.fillRect(-240, -240, 480, 480)
-  // Small club stamp on the ball, embossed by the dimples underneath.
-  g.translate(0, 6)
-  g.rotate(-0.12)
-  g.globalAlpha = 0.87
-  g.fillStyle = '#03372a'
-  for (let i = 0; i < 2; i++) {
-    g.fill(
-      new Path2D(
-        'M-54 -51L-46 -58L-18 -24L-20 -22L45 44Q58 62 30 59Q11 57 23 48Q29 44 41 48L-24 -18L-26 -20Z',
-      ),
-    )
-    g.scale(-1, 1)
-  }
-  oval(g, 0, -40, 12, 12, '#94671e')
-  g.fillStyle = '#91621b'
-  g.fill(new Path2D('M-69 2L-28 0L-32 5ZM69 2L28 0L32 5Z'))
-  return yearSprite
 }
 function yearBall(x, y, r) {
   const g = ctx

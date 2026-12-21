@@ -1241,9 +1241,14 @@ header .crest,
 }
 .premium .award strong {
   color: #fff7da;
-  font:
-    700 1.72em/1.23 Georgia,
-    var(--serif);
+  font-size: 1.72em;
+  font-weight: 700;
+  line-height: 1.23;
+}
+#score > div:first-child span,
+#score #yards,
+.award strong {
+  font-family: Arial, 'Hiragino Kaku Gothic ProN', 'Noto Sans CJK JP', sans-serif;
 }
 .premium .honour {
   order: -3;

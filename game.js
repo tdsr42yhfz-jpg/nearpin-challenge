@@ -203,7 +203,7 @@ function oval(g, x, y, a, b, color) {
   g.ellipse(x, y, a, b, 0, 0, Math.PI * 2)
   g.fill()
 }
-function ballSprite() {
+function ballSprite(dimpled = true) {
   const s = document.createElement('canvas')
   s.width = s.height = 480
   const g = s.getContext('2d')
@@ -213,6 +213,7 @@ function ballSprite() {
     (v, i) => light.addColorStop([0, 0.24, 0.5, 0.72, 0.91, 1][i], v),
   )
   oval(g, 0, 0, 239, 239, light)
+  if (!dimpled) return s
   for (let row = -9; row <= 9; row++) {
     const a = (row + 0.14) * 0.16,
       n = Math.round(34 * Math.cos(a))
@@ -431,7 +432,88 @@ function field(g, c, x, y, s, t, w, h) {
   g.fillRect(-x, -y / t, w, h / t)
   g.restore()
 }
-function flight({ p, length }, pin) {
+// The simulation owns the flight path. Only the painted surface turns.
+// Integrate every recorded segment, even when the display skips a frame.
+function ballSpin(dt) {
+  const basis = [1, 0, 0, 0, 1, 0, 0, 0, 1]
+  let landed = false
+  function advance(from, to) {
+    const dx = to.x - from.x,
+      dy = to.y - from.y
+    const distance = Math.hypot(dx, dy)
+    if (from.z <= 0 && to.z <= 0) landed = true
+    if (distance && to.z >= 0) {
+      // Backspin until impact. Compress fast roll to avoid aliasing on small balls.
+      const angle = landed ? distance / (0.16 + distance / (6 * dt)) : -3.6 * dt
+      const ax = dy / distance,
+        ay = dx / distance
+      const c = Math.cos(angle),
+        s = Math.sin(angle)
+      for (let i = 0; i < 9; i += 3) {
+        const x = basis[i],
+          y = basis[i + 1],
+          z = basis[i + 2]
+        const along = (ax * x + ay * y) * (1 - c)
+        basis[i] = c * x + s * ay * z + along * ax
+        basis[i + 1] = c * y - s * ax * z + along * ay
+        basis[i + 2] = c * z + s * (ax * y - ay * x)
+      }
+    }
+    if (to.z <= 0) landed = true
+  }
+  return { basis, advance }
+}
+
+// Project dimple normals onto the visible hemisphere. Keep the highlight and
+// rim lighting stationary as the texture passes under them.
+function spinRenderer(premium) {
+  const base = ballSprite(false)
+  if (premium) yearLighting(base)
+  const surface = document.createElement('canvas')
+  surface.width = surface.height = 160
+  const g = surface.getContext('2d')
+  const stamp = document.createElement('canvas')
+  stamp.width = stamp.height = 32
+  const b = stamp.getContext('2d')
+  const shade = b.createLinearGradient(10, 3, 22, 29)
+  shade.addColorStop(0, '#1e314e85')
+  shade.addColorStop(0.55, '#23344b16')
+  shade.addColorStop(1, '#fffffff2')
+  oval(b, 16, 16, 15.8, 15.8, shade)
+  // A uniform spiral avoids conspicuous straight rows on the moving ball.
+  const dimples = Array.from({ length: 240 }, (_, i) => {
+    const y = (i + 0.5) / 120 - 1
+    const radius = Math.sqrt(1 - y * y)
+    const phi = i * Math.PI * (3 - Math.sqrt(5))
+    return [radius * Math.cos(phi), y, radius * Math.sin(phi)]
+  })
+  return (m) => {
+    g.resetTransform()
+    g.clearRect(0, 0, 160, 160)
+    g.drawImage(base, 0, 0, 160, 160)
+    for (const [a, b, c] of dimples) {
+      const z = m[2] * a + m[5] * b + m[8] * c
+      if (z <= 0) continue
+      const x = m[0] * a + m[3] * b + m[6] * c
+      const y = m[1] * a + m[4] * b + m[7] * c
+      // Shorten the radial axis by z, preserving the tangential axis.
+      const u = x / (1 + z),
+        v = y / (1 + z)
+      g.setTransform(
+        1 - u * x,
+        -u * y,
+        -u * y,
+        1 - v * y,
+        80 + 79 * x,
+        80 + 79 * y,
+      )
+      g.drawImage(stamp, -8, -8, 16, 16)
+    }
+    return surface
+  }
+}
+let movingBall, movingYearBall
+function flight({ p, length, rotation }, pin) {
   const g = ctx,
     c = config,
     d = c.yards * 0.9144
@@ -482,14 +564,13 @@ function flight({ p, length }, pin) {
   g.save()
   g.shadowColor = '#071b3288'
   g.shadowBlur = 5
-  if (r > 0)
-    g.drawImage(
-      c.premium === true ? festiveBall() : sprite,
-      ballX - r,
-      z - 2 * r,
-      2 * r,
-      2 * r,
-    )
+  if (r > 0) {
+    const render =
+      c.premium === true
+        ? (movingYearBall ??= spinRenderer(true))
+        : (movingBall ??= spinRenderer(false))
+    g.drawImage(render(rotation), ballX - r, z - 2 * r, 2 * r, 2 * r)
+  }
   g.restore()
 }
 // One Web Audio context per page. Safari may interrupt it without suspending it.
@@ -800,6 +881,7 @@ function launch(input) {
   note(480, 1.4, 0.035, 0.08, 130)
   const start = performance.now(),
     duration = clamp(frames.length * step * 680, 1950, 4200)
+  const spin = ballSpin(duration / (1000 * frames.length))
   let last = 0,
     rolling = false
   function tick(now) {
@@ -811,6 +893,7 @@ function launch(input) {
     // Don't replay a backlog of impacts after a backgrounded frame.
     const skipped = ((n - last) * duration) / frames.length > 150
     for (let j = last + 1; j <= n; j++) {
+      spin.advance(frames[j - 1], frames[j])
       if (!skipped && frames[j - 1].z > 0 && frames[j].z === 0) {
         rustle(0.18, 950, 0.3, 300)
         note(195, 0.12, 0.13, 0, 52)
@@ -823,7 +906,7 @@ function launch(input) {
       }
     }
     last = n
-    active = { p: frames[n], length: end }
+    active = { p: frames[n], length: end, rotation: spin.basis }
     paint()
     if (n < frames.length - 1) requestAnimationFrame(tick)
     else {
