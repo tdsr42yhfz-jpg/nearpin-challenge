@@ -85,6 +85,10 @@ function dist(d) {
   const mm = Math.ceil(d * 1000 - 1e-9)
   return d < 1 ? mm / 10 + ' cm' : mm / 1000 + ' m'
 }
+$('startYear').onclick = () => {
+  game.classList.remove('opening')
+  resize()
+}
 function reset() {
   stopEffects()
   syncAudio()
@@ -99,8 +103,14 @@ function reset() {
   $('intro').hidden = false
   $('result').hidden = true
   message('')
-  document.querySelector('h1').textContent = c.title
-  $('sub').textContent = c.sub
+  const premium = c.premium === true
+  game.classList.toggle('premium', premium)
+  game.classList.toggle('opening', premium)
+  $('power').hidden = !premium || c.mode === 2
+  document.querySelector('h1').textContent = premium
+    ? '年末ニアピンチャレンジ'
+    : c.title
+  $('sub').textContent = premium ? 'YEAR-END GOLF CHALLENGE' : c.sub
   $('extra').innerHTML =
     (c.brand
       ? (c.logo ? '<img alt="" src="' + c.logo + '"> ' : '') + esc(c.store)
@@ -145,11 +155,23 @@ function reset() {
     (c.mode === 2 && !c.grades.some((g) => available(g) && g.weight))
   ) {
     state = 'empty'
+    game.classList.remove('opening')
+    $('power').hidden = true
     message('本日のチャレンジは終了しました')
     $('hint').hidden = $('shoot').hidden = true
   }
   back.onload = paint
-  back.src = c.background || c.theme + '.webp'
+  back.onerror = premium
+    ? () => {
+        back.onerror = null
+        back.src = '3.webp'
+      }
+    : null
+  back.src = premium
+    ? c.sand
+      ? 'year.webp'
+      : 'year-plain.webp'
+    : c.background || c.theme + '.webp'
   resize()
 }
 function resize() {
@@ -159,6 +181,8 @@ function resize() {
   X = W / 2
   Y = H * 0.776
   R = Math.min(H * 0.065, W * 0.109)
+  // The result map has its own ResizeObserver. Keep the covered course still.
+  if (config.premium === true && !$('result').hidden) return
   const dpr = Math.min(2, devicePixelRatio)
   canvas.width = W * dpr
   canvas.height = H * dpr
@@ -215,6 +239,7 @@ function ballSprite() {
 }
 const sprite = ballSprite()
 function flag(x, y, h, cup) {
+  if (config.premium === true) return yearFlag(ctx, x, y, h, cup)
   const g = ctx
   g.save()
   g.translate(x, y)
@@ -250,21 +275,24 @@ turf.onload = () => {
 turf.src = 'turf.webp'
 plain.src = '12.webp'
 function paint() {
-  if (!W) return
+  if (!W || (config.premium === true && !$('result').hidden)) return
   const c = config,
     g = ctx,
-    w = Math.max(W, H * 0.94),
+    premium = c.premium === true,
+    opening = game.classList.contains('opening'),
+    w = Math.max(W, H * (premium ? Math.min(1.28, W / H + 0.38) : 0.94)),
     h = H
-  const pin =
-    H *
-    [
-      0.492, 0.54, 0.54, 0.54, 0.54, 0.512, 0.512, 0.512, 0.512, 0.54, 0.54,
-      0.54,
-    ][c.theme]
+  const pin = premium
+    ? H * 0.522
+    : H *
+      [
+        0.492, 0.54, 0.54, 0.54, 0.54, 0.512, 0.512, 0.512, 0.512, 0.54, 0.54,
+        0.54,
+      ][c.theme]
   g.fillStyle = '#459343'
   g.fillRect(0, 0, W, H)
   if (back.complete && back.naturalWidth) g.drawImage(back, X - w / 2, 0, w, h)
-  if (!c.background && !c.sand && plain.naturalWidth) {
+  if (!premium && !c.background && !c.sand && plain.naturalWidth) {
     // Replace the bunker strip with a matching, bunker-free fairway.
     g.save()
     const offset = pin - H * 0.536
@@ -290,7 +318,9 @@ function paint() {
     flight(active, pin)
     return
   }
-  flag(X, pin, 0.128 * H, Math.max(6, H * 0.009))
+  flag(X, pin, (premium ? 0.141 : 0.128) * H, Math.max(6, H * 0.009))
+  if (opening) return yearBall(X, H * 0.709, Math.min(R * 1.24, H * 0.077))
+  if (premium) $('power').style.setProperty('--power', '0%')
   if (c.mode === 1 && c.guide) {
     for (let i = 1; i <= 9; i++)
       oval(
@@ -323,6 +353,8 @@ function paint() {
     g.translate(X, Y)
     g.rotate(Math.atan2(drag.dx, drag.up))
     const power = aim(c, drag.dx, drag.up, Math.max(32, drag.elapsed)).power
+    if (premium)
+      $('power').style.setProperty('--power', Math.min(100, power * 75) + '%')
     const n =
       R +
       Math.min(
@@ -335,6 +367,7 @@ function paint() {
     g.stroke(new Path2D('M0 0V-' + n + 'm-15 16l15 -16 15 16'))
     g.restore()
   }
+  if (premium) return yearBall(X, Y, R)
   g.save()
   g.translate(X, Y)
   g.scale(R, R)
@@ -356,6 +389,7 @@ function paint() {
   g.restore()
 }
 function field(g, c, x, y, s, t, w, h) {
+  if (c.premium === true) return yearField(g, c, x, y, s, t, w, h)
   g.fillStyle = '#51832d'
   g.fillRect(0, 0, w, h)
   const r = c.radius * s
@@ -432,7 +466,12 @@ function flight({ p, length }, pin) {
   }
   const x = X + (bx - X) * k,
     y = pin + (by - pin) * k
-  flag(x, y, H * (0.128 + 0.19 * zoom), Math.max(6, s * 0.065))
+  flag(
+    x,
+    y,
+    H * ((c.premium === true ? 0.141 : 0.128) + 0.19 * zoom),
+    Math.max(6, s * 0.065),
+  )
   const z =
     by -
     p.y * s * t -
@@ -443,7 +482,14 @@ function flight({ p, length }, pin) {
   g.save()
   g.shadowColor = '#071b3288'
   g.shadowBlur = 5
-  if (r > 0) g.drawImage(sprite, ballX - r, z - 2 * r, 2 * r, 2 * r)
+  if (r > 0)
+    g.drawImage(
+      c.premium === true ? festiveBall() : sprite,
+      ballX - r,
+      z - 2 * r,
+      2 * r,
+      2 * r,
+    )
   g.restore()
 }
 // One Web Audio context per page. Safari may interrupt it without suspending it.
@@ -707,6 +753,7 @@ function note(
 game.onpointerdown = (e) => {
   if (
     state !== 'ready' ||
+    game.classList.contains('opening') ||
     admin.open ||
     config.mode === 2 ||
     drag ||
@@ -838,14 +885,17 @@ function drawMap(r, hole) {
   g.stroke()
   oval(g, 320, 220, 19, 19, 'white')
   oval(g, 320, 220, 16, 16, '#142c23')
-  g.fillStyle = '#eb2431'
-  g.fill(new Path2D('M320 216V143L374 163L320 180'))
+  if (config.premium === true) yearFlag(g, 320, 220, 104, 11)
+  else {
+    g.fillStyle = '#eb2431'
+    g.fill(new Path2D('M320 216V143L374 163L320 180'))
+  }
   g.shadowColor = '#092b25'
   g.shadowOffsetX = 4
   g.shadowOffsetY = 6
   g.shadowBlur = 6
   g.drawImage(
-    sprite,
+    config.premium === true ? festiveBall() : sprite,
     x - (hole ? 12 : 17),
     y - (hole ? 12 : 17),
     hole ? 24 : 34,
@@ -862,7 +912,7 @@ function showResult(r) {
     : ''
   win.style.backgroundSize = 'cover'
   win.style.backgroundPosition = 'center'
-  win.className = hole && config.fx ? 'jackpot' : ''
+  win.className = hole && config.fx && config.premium !== true ? 'jackpot' : ''
   win.innerHTML =
     '<article><div class="map"><canvas width="640" height="440" id="map"></canvas></div><div class="award"><div>ベストショット　ピンまで</div><strong>' +
     dist(r.best.d) +
@@ -889,6 +939,7 @@ function showResult(r) {
         '</div>'
       : '') +
     '</div><footer id="again">結果を確認してください</footer></article>'
+  if (config.premium === true) yearAward(win, r)
   const observer = new ResizeObserver(() => drawMap(r, hole))
   observer.observe($('map'))
   mapObserver = observer

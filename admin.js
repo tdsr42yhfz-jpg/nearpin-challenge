@@ -397,6 +397,7 @@ function basic() {
 function eventForm() {
   const f = fieldInput
   return (
+    themeSelector(draft.premium === true) +
     '<h3>イベント情報</h3>' +
     f('title', 'イベント名', 0, 24) +
     f('sub', 'サブタイトル', 0, 36) +

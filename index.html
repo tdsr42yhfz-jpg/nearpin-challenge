@@ -8,8 +8,29 @@
 <svg viewBox="0 0 240 56" fill="var(--gold)" aria-hidden="true">
 <path d="M0 30L86 29V32Z M240 30L154 29V32Z M76 30l6-4 6 4-6 4 M164 30l-6-4-6 4 6 4"/>
 <g id="club"><path d="M95 5l3-3 13 14-2 2zM109 16l33 31-2 2-33-32"/><path d="M142 46q6 8-10 7-9 0-6-6t16-1"/></g><use href="#club" transform="translate(240) scale(-1 1)"/><circle cx="120" cy="12" r="7"/></svg>
+<svg class="crest" viewBox="0 0 220 92" aria-hidden="true">
+<defs>
+<linearGradient id="metal" x2="0.2" y2="1"><stop stop-color="#fff3ba"/><stop offset=".32" stop-color="#efc26b"/><stop offset=".55" stop-color="#fff3c7"/><stop offset="1" stop-color="#bc883d"/></linearGradient>
+<g id="sprig" fill="url(#metal)"><path d="M114 85Q58 74 69 20Q61 73 117 82Z"/>
+<path id="leaf" d="M0 0Q-9 -9 -2 -19Q4 -10 0 0"/>
+<use href="#leaf" transform="translate(68 28) rotate(25)"/>
+<use href="#leaf" transform="translate(68 41) rotate(-21)"/><use href="#leaf" transform="translate(68 42) rotate(43)"/>
+<use href="#leaf" transform="translate(71 53) rotate(-36)"/><use href="#leaf" transform="translate(71 53) rotate(32)"/>
+<use href="#leaf" transform="translate(77 64) rotate(-50)"/><use href="#leaf" transform="translate(77 64) rotate(18)"/>
+<use href="#leaf" transform="translate(86 73) rotate(-67)"/><use href="#leaf" transform="translate(86 73) rotate(4)"/>
+<use href="#leaf" transform="translate(99 79) rotate(-85)"/><use href="#leaf" transform="translate(99 79) rotate(-14)"/></g>
+</defs>
+<use href="#sprig"/><use href="#sprig" transform="translate(220) scale(-1 1)"/>
+<g fill="url(#metal)"><path d="M110 1l2 5 6 .4-4.5 3.7 1.5 5.6-5-3-5 3 1.5-5.6-4.5-3.7 6-.4Z M94 12l3-5 3 5-3 4ZM120 12l3-5 3 5-3 4Z"/>
+<path d="M91 20H129V24H91ZM93 26H127Q126 46 115 51Q109 56 115 62L121 65H99L105 62Q111 56 105 51Q94 46 93 26M98 67H122V71H98Z"/>
+<path d="M91 28H85Q86 43 104 46M129 28H135Q134 43 116 46" fill="none" stroke="url(#metal)" stroke-width="3"/>
+<path d="M0 47L40 46V48ZM42 47l5-4 5 4-5 4ZM220 47L180 46V48ZM178 47l-5-4-5 4 5 4Z"/></g>
+<path fill="#694514" d="M97 27Q99 43 107 47Q101 39 101 27Z"/>
+</svg>
 <h1></h1><div id="sub"></div><div id="extra"></div>
 </header>
+<button id="startYear">スタート<svg viewBox="0 0 18 28" aria-hidden="true"><path d="M2 2l12 12L2 26" fill="none" stroke="currentColor" stroke-width="3"/></svg></button>
+<div id="power" hidden>パワー<div><i></i></div></div>
 <div id="score"><div><svg viewBox="0 0 32 36"><path d="M8 29V3M8 4l21 6-21 7" fill="currentColor"/><path d="M14 25c18 0 18 9 1 9S-2 28 4 27" fill="none"/></svg><span>ピンまで<br><b id="yards"></b> yd</span></div>
 <div><svg viewBox="0 0 32 36"><circle cx="16" cy="12" r="10" fill="currentColor"/><path d="M8 25q8 5 16 0M16 27v8" fill="none" stroke-width="3"/><path d="M10 13l2 2m2 2 2 1m0-6 2 2" stroke="#886924" opacity=".55"/></svg><span>残り<br><b id="left"></b> 球</span></div></div>
 <div id="weather"></div>
@@ -21,5 +42,5 @@
 <section id="result" hidden></section>
 </main>
 <dialog id="admin"></dialog><dialog id="calendar"></dialog>
-<script src="engine.js"></script><script src="game.js"></script><script src="admin.js"></script>
+<script src="engine.js"></script><script src="year.js"></script><script src="game.js"></script><script src="admin.js"></script>
 </html>
