@@ -846,7 +846,7 @@ function addGrade() {
   order.splice(order.indexOf(last + 1), 0, last)
   draft.stockOrder = order
   a.splice(-1, 0, {
-    ...defaults.grades[4],
+    ...defaults.grades[3],
     name: '新等級' + a.length,
     max: a.at(-2).max + 1,
     weight: 0,
@@ -1450,7 +1450,13 @@ function csv() {
 }
 function backup() {
   download(
-    JSON.stringify({ version: 1, rangeNames: true, config, logs }),
+    JSON.stringify({
+      version: 1,
+      rangeNames: true,
+      firstPrizeCup: true,
+      config,
+      logs,
+    }),
     'application/json',
     'json',
   )
@@ -1485,7 +1491,7 @@ async function restore(input) {
     )
       throw Error()
     if (confirm('保存済み設定と全履歴を上書きしますか？')) {
-      if (!data.rangeNames) updatePrizeNames(data.config)
+      upgradePrizes(data)
       await replaceData(data.config, data.logs)
     }
   } catch {

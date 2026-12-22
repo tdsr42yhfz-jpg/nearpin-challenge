@@ -193,7 +193,10 @@ function yearField(g, c, x, y, s, t, w, h) {
   g.restore()
 }
 function yearAward(win, r) {
-  const tier = rank(config.grades, r.best.d)
+  // The first prize now shares the hole-in-one slot. Keep the other
+  // prizes at their original effect levels and out of the FIRST PRIZE banner.
+  const index = rank(config.grades, r.best.d)
+  const tier = index > 0 && config.grades[0].name === '1等' ? index + 1 : index
   const level = Math.max(1, 6 - tier)
   win.classList.toggle('grand', tier <= 1)
   win.style.setProperty('--glow', String(0.07 + level * 0.065))

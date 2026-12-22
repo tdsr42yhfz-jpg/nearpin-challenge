@@ -36,6 +36,11 @@ function updatePrizeNames(settings) {
   }
   return changed
 }
+function upgradePrizes(record) {
+  const renamed = !record.rangeNames && updatePrizeNames(record.config)
+  const merged = !record.firstPrizeCup && mergeSpecialPrize(record.config)
+  return renamed || merged
+}
 const openDB = indexedDB.open('nearpin-event', 1)
 openDB.onupgradeneeded = () => {
   openDB.result.createObjectStore('data')
@@ -48,12 +53,13 @@ openDB.onsuccess = () => {
     a = tx.objectStore('data').get('current'),
     b = tx.objectStore('logs').getAll()
   tx.oncomplete = () => {
+    const upgraded = a.result && upgradePrizes(a.result)
     if (a.result) {
       config = { ...config, ...a.result.config }
       rev = a.result.rev
     }
     logs = b.result
-    if (a.result && !a.result.rangeNames && updatePrizeNames(config)) {
+    if (upgraded) {
       commit(config).then(reset, (error) => {
         reset()
         message(error.message)
@@ -82,7 +88,10 @@ function commit(next, entry = null, replacement = null) {
         tx.abort()
         return
       }
-      data.put({ config: next, rev: rev + 1, rangeNames: true }, 'current')
+      data.put(
+        { config: next, rev: rev + 1, rangeNames: true, firstPrizeCup: true },
+        'current',
+      )
       if (entry) history.add(entry)
       if (replacement) {
         history.clear()

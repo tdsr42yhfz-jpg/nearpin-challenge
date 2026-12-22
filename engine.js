@@ -54,13 +54,13 @@ const defaults = {
   auto: false,
   seconds: 15,
   pin: '',
-  grades: [100, 50, 30, 20, 10, 5].map((balls, i) => ({
-    name: i ? i + '等' : '特賞',
+  grades: [50, 30, 20, 10, 5].map((balls, i) => ({
+    name: i + 1 + '等',
     item: 'レンジボール',
     balls,
-    max: [0, 0.3, 1, 3, 5, null][i],
-    weight: [1, 4, 10, 15, 30, 40][i],
-    color: Object.keys(colors)[i],
+    max: [0, 1, 3, 5, null][i],
+    weight: [5, 10, 15, 30, 40][i],
+    color: Object.keys(colors)[i + 1],
     limited: false,
     limit: 10,
     extra: 0,
@@ -85,6 +85,28 @@ function inventoryOrder(c) {
   return c.grades.map((_, i) => i)
 }
 
+// The retired tier contributes only its draw weight. Keep the original
+// first prize's stock, wins, colour and quantity, and never rewrite history.
+function mergeSpecialPrize(c) {
+  const [special, first] = c.grades
+  if (
+    c.grades.length < 3 ||
+    special.name.trim() !== '特賞' ||
+    first.name.trim() !== '1等'
+  )
+    return false
+  if (c.stockOrder)
+    c.stockOrder = inventoryOrder(c)
+      .filter((i) => i !== 0)
+      .map((i) => i - 1)
+  c.grades.shift()
+  first.max = 0
+  first.weight = Math.min(
+    100,
+    Number((first.weight + special.weight).toFixed(10)),
+  )
+  return true
+}
 const rank = (grades, d) =>
   grades.findIndex((g) => g.max === null || d <= g.max)
 function draw(grades, random = Math.random) {

@@ -1,8 +1,17 @@
 'use strict'
 
-// The public view receives only labels, prize contents and colours. Its
-// appearance deliberately does not depend on availability or draw weights.
-function prizeRow({ name, item, balls, color }) {
+// Use the same priority order as rank(), independent of the display order.
+function prizeDistance(grades, index) {
+  const { max } = grades[index]
+  if (max === 0) return 'ホールインワン'
+  const boundary = max ?? grades[index - 1].max
+  const meters = Number.isInteger(boundary)
+    ? boundary.toFixed(1)
+    : String(boundary)
+  return meters + 'm' + (max === null ? '超' : '以内')
+}
+
+function prizeRow({ name, item, balls, color }, distance) {
   const row = document.createElement('div')
   const badge = document.createElement('b')
   const gift = document.createElement('span')
@@ -11,9 +20,14 @@ function prizeRow({ name, item, balls, color }) {
   badge.style.color = ['赤', '青', '緑', '紫', '黒'].includes(color)
     ? '#fff'
     : '#12221a'
-  gift.textContent = item
+  // Older prize names sometimes already include the configured ball count.
+  const label =
+    item.trim() === 'レンジボール' + balls + '球' ? 'レンジボール' : item
+  gift.textContent = label.replaceAll('レンジボール', distance)
+  if (gift.textContent === 'ホールインワン')
+    gift.style.letterSpacing = '-0.08em'
   row.append(badge, gift)
-  if (balls > 0 && !/[0-9０-９]\s*球/.test(item)) {
+  if (balls > 0 && !/[0-9０-９]\s*球/.test(label)) {
     const amount = document.createElement('strong')
     amount.textContent = balls + '球'
     row.append(amount)
@@ -82,7 +96,9 @@ function updatePrizeList() {
     '--prize-row',
     clamp((height - size) / lines, size * 1.7, size * 2.12) + 'px',
   )
-  const rows = inventoryOrder(config).map((i) => prizeRow(config.grades[i]))
+  const rows = inventoryOrder(config).map((i) =>
+    prizeRow(config.grades[i], prizeDistance(config.grades, i)),
+  )
   board.append(...rows)
   // Paginate at whole row boundaries. No scroll or touch layer over the game.
   const heights = rows.map((row) => row.getBoundingClientRect().height)

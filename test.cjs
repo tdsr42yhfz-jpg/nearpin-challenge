@@ -10,9 +10,10 @@ const {
   draw,
   available,
   stockBalance,
+  mergeSpecialPrize,
 } = Function(
   fs.readFileSync(__dirname + '/engine.js', 'utf8') +
-    ';return {defaults,simulate,aim,plan,settle,rank,draw,available,stockBalance}',
+    ';return {defaults,simulate,aim,plan,settle,rank,draw,available,stockBalance,mergeSpecialPrize}',
 )()
 const skill = { ...defaults, mode: 0 }
 for (const width of [375, 390, 768, 1024]) {
@@ -25,9 +26,45 @@ for (const width of [375, 390, 768, 1024]) {
 }
 let g = structuredClone(defaults.grades)
 assert.deepEqual(
-  [0, 0.3, 1, 3, 5, 5.001].map((n) => rank(g, n)),
-  [0, 1, 2, 3, 4, 5],
+  [0, 0.001, 0.3, 1, 1.001, 3, 5, 5.001].map((n) => rank(g, n)),
+  [0, 1, 1, 1, 2, 2, 3, 4],
 )
+assert.deepEqual(
+  g.map((p) => p.weight),
+  [5, 10, 15, 30, 40],
+)
+assert.deepEqual(
+  g.map((p) => p.balls),
+  [50, 30, 20, 10, 5],
+)
+assert.equal(
+  draw(g, () => 0.04999),
+  0,
+)
+assert.equal(
+  draw(g, () => 0.05),
+  1,
+)
+const old = structuredClone(defaults)
+Object.assign(old.grades[0], { max: 0.3, weight: 4, limited: true, won: 3 })
+old.grades.unshift({
+  ...old.grades[0],
+  name: '特賞',
+  balls: 100,
+  max: 0,
+  weight: 1,
+  won: 7,
+})
+old.stockOrder = [2, 0, 1, 5, 3, 4]
+assert(mergeSpecialPrize(old))
+assert(!mergeSpecialPrize(old))
+assert.deepEqual(old.stockOrder, [1, 0, 4, 2, 3])
+assert.deepEqual(old.grades, [
+  { ...g[0], limited: true, won: 3 },
+  ...g.slice(1),
+])
+assert.equal(settle(old, [{ d: 0 }]).balls, 50)
+assert.equal(settle(old, [{ d: 0.001 }]).balls, 30)
 assert.equal(simulate({ ...skill, yards: 30 }, { angle: 0, power: 1 }).end.d, 0)
 assert(simulate({ ...skill, yards: 30 }, { angle: 0.01, power: 1 }).end.d > 0)
 for (const n of [1, 3, 5]) {
@@ -60,12 +97,12 @@ assert.equal(
   1,
 )
 assert.equal(
-  draw(g, () => 4.01 / 99),
+  draw(g, () => 10.01 / 95),
   2,
 )
 const r = settle({ grades: g, mode: 1 }, [{ d: 3 }, { d: 0 }])
-assert.equal(r.grade, '特賞')
-assert.equal(r.issued, '1等')
+assert.equal(r.grade, '1等')
+assert.equal(r.issued, '2等')
 assert.equal(g[1].won, 1)
 g.forEach((v) => {
   v.limited = true
