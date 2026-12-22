@@ -134,3 +134,90 @@ const result = settle({ grades: [reduced, lower], mode: 0 }, [{ d: 0 }])
 assert.equal(result.issued, '代替')
 assert.equal(reduced.won, 9)
 assert.equal(lower.won, 10)
+
+// Check the editor against the real draw and its sold-out exclusions.
+const {
+  oddsFor,
+  initialOdds,
+  validOdds,
+  changeChance,
+  redistribute,
+  resizeOdds,
+  applyOdds,
+} = Function(
+  'defaults',
+  fs.readFileSync(__dirname + '/odds.js', 'utf8') +
+    ';return {oddsFor, initialOdds, validOdds, changeChance, redistribute, resizeOdds, applyOdds}',
+)(defaults)
+const cfg = structuredClone(defaults)
+cfg.drawOdds = oddsFor(cfg)
+assert.equal(cfg.drawOdds.selected, 0)
+for (const [level, weights] of [
+  [0, [5, 10, 15, 30, 40]],
+  [1, [2, 5, 10, 28, 55]],
+  [2, [0.5, 1.5, 5, 18, 75]],
+]) {
+  cfg.drawOdds.selected = level
+  applyOdds(cfg)
+  assert.deepEqual(
+    cfg.grades.map((g) => g.weight),
+    weights,
+  )
+  const counts = weights.map(() => 0)
+  for (let n = 0; n < 10000; n++)
+    counts[draw(cfg.grades, () => (n + 0.5) / 10000)]++
+  assert.deepEqual(
+    counts,
+    weights.map((v) => v * 100),
+  )
+}
+const limited = structuredClone(cfg.grades)
+Object.assign(limited[0], { limited: true, limit: 0 })
+const counts = limited.map(() => 0)
+for (let n = 0; n < 9950; n++) counts[draw(limited, () => (n + 0.5) / 9950)]++
+assert.deepEqual(counts, [0, 150, 500, 1800, 7500])
+const custom = cfg.drawOdds.profiles[3]
+custom.locks[0] = true
+changeChance(custom, 1, 10500)
+assert.deepEqual(custom.values, [500, 9500, 0, 0, 0])
+changeChance(custom, 1, -1)
+assert.deepEqual(custom.values, [500, 0, 3167, 3167, 3166])
+redistribute(
+  custom,
+  custom.values.map(() => 1),
+)
+assert.deepEqual(custom.values, [500, 2375, 2375, 2375, 2375])
+changeChance(custom, 0, 3000)
+assert.equal(custom.values[0], 500)
+custom.locks.fill(true)
+const before = structuredClone(cfg)
+assert.equal(resizeOdds(cfg, 2, false), 'カスタム')
+assert.deepEqual(cfg, before)
+custom.locks.fill(false)
+assert.equal(resizeOdds(cfg, 4, true), '')
+cfg.grades.splice(4, 0, { ...cfg.grades[3] })
+assert(validOdds(cfg.drawOdds, 6))
+assert.equal(resizeOdds(cfg, 4, false), '')
+cfg.grades.splice(4, 1)
+assert(validOdds(cfg.drawOdds, 5))
+for (let count = 2; count <= 30; count++) {
+  for (let level = 0; level < 4; level++) {
+    const values = initialOdds(level, count)
+    const p = { values, locks: values.map((_, i) => i % 4 === 1) }
+    const start = values.slice()
+    for (let i = 0; i < 100; i++) {
+      changeChance(p, i % count, (i * 703.11) % 10100)
+      assert.equal(
+        values.reduce((a, b) => a + b, 0),
+        10000,
+      )
+      assert(
+        values.every(
+          (v, j) =>
+            Number.isInteger(v) && v >= 0 && (!p.locks[j] || v === start[j]),
+        ),
+      )
+    }
+  }
+}
+console.log('PASS draw profiles, stock, locks and exact totals')

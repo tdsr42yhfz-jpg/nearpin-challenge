@@ -171,7 +171,9 @@ function validate() {
   $('save').disabled = !!error || pending > 0
   if ($('sum'))
     $('sum').textContent =
-      '抽選確率 合計 ' +
+      ($('openOdds')
+        ? oddsNames[oddsFor(draft).selected] + '　合計 '
+        : '抽選確率 合計 ') +
       (Number.isFinite(total(draft)) ? +total(draft).toFixed(6) : '—') +
       '%'
 }
@@ -342,7 +344,9 @@ function render(keep = false) {
     '<div id="body">' +
     [prizes, eventForm, basic][tab]() +
     '</div><footer><div><span id="error"></span>' +
-    (tab === 0 ? '<b id="sum"></b>' : '') +
+    (tab === 0
+      ? '<button id="openOdds" onclick="openOdds()"><span>抽選確率を設定</span><b id="sum"></b></button>'
+      : '') +
     '</div><button class="primary" id="save" onclick="save()">設定を保存</button></footer></div>'
   if (tab === 1) refreshBallPreview()
   if (tab === 2) report()
@@ -775,7 +779,7 @@ function gradeEditor(g, i) {
     (i && g.max !== null
       ? fieldInput('max', '距離（m 以内）', 0.05, 100, 0.01, i)
       : '') +
-    fieldInput('weight', '抽選確率（%）', 0, 100, 0.01, i) +
+    btn('抽選確率　' + g.weight + '%　›', 'openOdds(' + i + ')', 'editOdds') +
     '<label>カラー<select onchange="draft.grades[' +
     i +
     '].color=this.value;render(true)">' +
@@ -814,10 +818,20 @@ function deleteGrade(i) {
     )
   )
     return
+  const blocked = resizeOdds(draft, i, false)
+  if (blocked) {
+    alert(
+      '「' +
+        blocked +
+        '」で他の等級がすべて固定されています。抽選確率の固定を解除してから削除してください。',
+    )
+    return
+  }
   draft.stockOrder = inventoryOrder(draft)
     .filter((k) => k !== i)
     .map((k) => (k > i ? k - 1 : k))
   draft.grades.splice(i, 1)
+  applyOdds(draft)
   normalize()
   editor = -1
   render(true)
@@ -844,6 +858,7 @@ function addGrade() {
   const last = a.length - 1
   const order = inventoryOrder(draft).map((i) => (i === last ? i + 1 : i))
   order.splice(order.indexOf(last + 1), 0, last)
+  resizeOdds(draft, last, true)
   draft.stockOrder = order
   a.splice(-1, 0, {
     ...defaults.grades[3],
@@ -851,6 +866,7 @@ function addGrade() {
     max: a.at(-2).max + 1,
     weight: 0,
   })
+  applyOdds(draft)
   editor = -1
   toggleEditor(a.length - 2)
 }
