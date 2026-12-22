@@ -199,12 +199,13 @@ h1 {
   box-shadow: 0 4px 12px #00291955;
 }
 #game #hint {
-  padding-inline: 2.33em;
+  width: max-content;
+  padding-inline: 0.85em;
+  gap: 0.42em;
   justify-content: center;
 }
 #hint svg {
-  position: absolute;
-  left: 0.56em;
+  flex: none;
   width: 1.22em;
   color: var(--gold);
 }
@@ -1258,7 +1259,7 @@ header .crest,
   padding: 7px 14px;
 }
 .premium #hint {
-  padding: 0.58em 1.5em;
+  padding-block: 0.58em;
 }
 .premium #shoot {
   font-family: inherit;
@@ -1463,7 +1464,7 @@ header .crest,
     bottom: max(3%, var(--bottom));
   }
   .premium #hint {
-    padding: 0.3em 1em;
+    padding-block: 0.3em;
     bottom: max(1%, var(--bottom));
   }
   .premium #score {
