@@ -2165,3 +2165,81 @@ header .crest,
     font-size: 12px;
   }
 }
+
+/* Reuse the crest slot so the score and prize column stay in place. */
+header:has(#clubName:not([hidden])) > svg:first-child {
+  display: none;
+}
+header:has(#clubName:not([hidden])) {
+  min-width: min(43vw, 58vh);
+}
+#clubName,
+#clubPreview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1.5%;
+  contain: inline-size;
+  height: max(26px, 5.3vh);
+  text-align: center;
+  font-family:
+    'Hiragino Mincho ProN', 'Yu Mincho', 'Noto Serif CJK JP', Georgia, serif;
+  line-height: 1.12;
+  letter-spacing: 0.045em;
+  font-weight: 700;
+  color: #fff0be;
+  text-shadow:
+    0 1px 2px #062a1f,
+    0 0 6px #002a29;
+  -webkit-text-stroke: 0.065em #073f32;
+  paint-order: stroke fill;
+}
+#clubName::before,
+#clubName::after,
+#clubPreview::before,
+#clubPreview::after {
+  content: '';
+  flex: 1;
+  max-width: 14%;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, #ffe09a);
+  filter: drop-shadow(0 1px 1px #29513b);
+}
+#clubName::after,
+#clubPreview::after {
+  transform: scaleX(-1);
+}
+#clubName span,
+#clubPreview span {
+  max-width: 91%;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+#clubPreview {
+  margin-top: 8px;
+  height: 50px;
+  border-radius: 10px;
+  background: #074536;
+}
+@media (max-aspect-ratio: 6/5) {
+  #clubName {
+    height: max(26px, 4vh);
+  }
+}
+.sideTitle #clubName {
+  height: max(26px, min(3vh, 5vw));
+}
+#hint:has(#drawLabel:not([hidden])) {
+  padding: 0.42em 0.85em 0.42em 0.52em;
+  gap: 0.4em;
+  font-size: clamp(14px, min(3.1vh, 4.6vw), 38px);
+}
+#drawLabel {
+  padding: 0.28em 0.65em;
+  font-size: 0.84em;
+  border-radius: 3em;
+  background: #ffe4a3;
+  color: #07382a;
+  font-weight: 800;
+  text-shadow: none;
+}

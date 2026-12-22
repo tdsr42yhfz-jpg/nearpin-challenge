@@ -113,6 +113,31 @@ $('startYear').onclick = () => {
   game.classList.remove('opening')
   resize()
 }
+function showClubName(settings) {
+  const slot = $('clubName')
+  const name = settings.brand && !settings.premium ? settings.store.trim() : ''
+  slot.hidden = !name
+  slot.firstElementChild.textContent = name
+  fitClubName(slot)
+}
+function fitClubName(slot) {
+  if (!slot || slot.hidden || !slot.clientWidth) return
+  const text = slot.firstElementChild
+  const max = Math.max(13, Math.min(42, slot.clientHeight * 0.79))
+  text.style.fontSize = max + 'px'
+  text.style.whiteSpace = 'nowrap'
+  const available = slot.clientWidth * 0.91
+  const size = Math.min(max, (max * available) / Math.max(1, text.scrollWidth))
+  if (size < Math.min(max * 0.65, 14) && slot.clientHeight > 22) {
+    text.style.whiteSpace = 'normal'
+    text.style.fontSize = Math.min(slot.clientHeight / 2.25, size * 1.88) + 'px'
+    if (text.scrollHeight > slot.clientHeight) {
+      text.style.whiteSpace = 'nowrap'
+      text.style.fontSize = size + 'px'
+    }
+  } else text.style.fontSize = size + 'px'
+}
+
 function reset() {
   stopEffects()
   syncAudio()
@@ -140,9 +165,11 @@ function reset() {
     heading.replaceChildren('ニアピン', word)
   }
   $('sub').textContent = premium ? 'YEAR-END GOLF CHALLENGE' : c.sub
+  showClubName(c)
   $('extra').innerHTML =
     (c.brand
-      ? (c.logo ? '<img alt="" src="' + c.logo + '"> ' : '') + esc(c.store)
+      ? (c.logo ? '<img alt="" src="' + c.logo + '"> ' : '') +
+        (premium ? esc(c.store) : '')
       : '') +
     (c.period && (c.start || c.end) ? '　' + c.start + ' 〜 ' + c.end : '')
   $('yards').textContent = c.yards
@@ -160,6 +187,7 @@ function reset() {
       c.tutorial &&
       !matchMedia('(prefers-reduced-motion: reduce)').matches,
   )
+  $('drawLabel').hidden = !isAssistDraw(c)
   $('hint').hidden = c.mode === 2
   $('shoot').hidden = c.mode !== 2
   game.style.setProperty(
@@ -224,6 +252,7 @@ function resize() {
         title.scrollWidth +
       'px'
   updatePrizeList()
+  fitClubName($('clubName'))
   paint()
 }
 // Coalesce resize storms behind the open settings panel. Reallocating
@@ -645,7 +674,9 @@ function stopEffects() {
 }
 function stopMusic() {
   if (!musicSource) return
-  musicOffset = (audio.currentTime - musicStarted) % musicBuffer.duration
+  if (Number.isFinite(musicStarted))
+    musicOffset =
+      Math.max(0, audio.currentTime - musicStarted) % musicBuffer.duration
   detach(musicSource)
   musicSource = null
 }
@@ -674,14 +705,16 @@ function melody(ctx) {
 }
 function syncAudio() {
   if (!audio) return
+  audioRoute(!paused && !document.hidden && (config.music || config.sound))
   const playable =
     !paused && !document.hidden && audio.state === 'running' && !failed
-  if (!playable || !config.sound) stopEffects()
+  if (!config.sound || (!playable && !pendingResume?.gesture)) stopEffects()
   if (!playable || !config.music) {
     stopMusic()
     if (!config.music) musicOffset = 0
     return
   }
+  monitorAudio(audio)
   if (musicSource) return
   try {
     musicBuffer ??= melody(audio)
@@ -695,7 +728,8 @@ function syncAudio() {
       node.disconnect()
       if (musicSource === node) {
         musicSource = null
-        failed = true
+        // A loop that ended during an audio route change can be restarted.
+        if (!paused && !document.hidden && config.music) syncAudio()
       }
     }
     node.start(0, musicOffset)
@@ -704,65 +738,141 @@ function syncAudio() {
     stopMusic()
   }
 }
+// iPadOS can leave Web Audio on the ambient (silent-switch) route. Choose
+// playback only while this page has sound enabled and is in the foreground.
+function audioRoute(enabled) {
+  try {
+    const session = navigator.audioSession
+    if (!session) return
+    const type = enabled ? 'playback' : 'auto'
+    if (session.type !== type) session.type = type
+  } catch {} // Older Safari versions do not expose Audio Session.
+}
+let primed = false,
+  stalled = false,
+  touchPrimedFor
+function prime(ctx) {
+  // Start a real source synchronously inside the activating event. Safari
+  // can reject a first start deferred until the resume promise settles.
+  const source = ctx.createBufferSource()
+  source.buffer = ctx.createBuffer(1, 128, ctx.sampleRate)
+  source.connect(ctx.destination)
+  source.onended = () => source.disconnect()
+  source.start(0)
+  primed = true
+}
 function clearResume() {
   clearTimeout(resumeTimer)
   pendingResume = null
 }
-function wakeAudio(gesture = false) {
+function monitorAudio(ctx) {
+  if (
+    clockCheck ||
+    paused ||
+    document.hidden ||
+    failed ||
+    ctx.state === 'closed' ||
+    !(config.music || config.sound)
+  )
+    return
+  const before = ctx.currentTime
+  clockCheck = setTimeout(
+    () => {
+      clockCheck = 0
+      if (ctx !== audio || paused || document.hidden || failed) return
+      if (ctx.state === 'running' && ctx.currentTime === before) {
+        // "running" with a stopped clock is a known WebKit wake-up state.
+        // Cycle once. If still stuck, replace the context on the next tap.
+        if (stalled) {
+          failed = true
+          syncAudio()
+          return
+        }
+        stalled = true
+        wakeAudio(false, true)
+      } else {
+        if (ctx.currentTime !== before) stalled = false
+        if (ctx.state !== 'running') wakeAudio()
+        else if (config.music && !musicSource) syncAudio()
+      }
+      monitorAudio(ctx)
+    },
+    stalled ? 900 : 1200,
+  )
+}
+function wakeAudio(gesture = false, cycle = false) {
   if (paused || document.hidden) return
   try {
+    if (!config.sound && !config.music && !gesture) return
     if (gesture && (!audio || failed || audio.state === 'closed')) {
       clearResume()
       clearTimeout(clockCheck)
+      clockCheck = 0
       if (audio) {
         audio.onstatechange = null
         stopEffects()
         stopMusic()
         if (audio.state !== 'closed') audio.close().catch(() => {})
       }
+      audioRoute(config.music || config.sound)
       const Context = window.AudioContext || window.webkitAudioContext
       audio = new Context()
-      failed = false
+      primed = stalled = failed = false
       const owned = audio
       audio.onstatechange = () => {
         if (owned !== audio) return
-        if (audio.state === 'running') clearResume()
+        if (owned.state === 'running' && !pendingResume?.cycle) clearResume()
         syncAudio()
-        // An interruption can finish in 'suspended' even when the page stayed visible.
-        if (!failed && audio.state === 'suspended' && !pendingResume)
+        if (
+          !failed &&
+          !pendingResume &&
+          ['interrupted', 'suspended'].includes(owned.state)
+        )
           wakeAudio()
       }
     }
     const ctx = audio
-    if (!ctx) return
-    if (ctx.state === 'running') {
-      clearResume()
+    if (!ctx || failed || ctx.state === 'closed') return
+    if (gesture && (!primed || ctx.state !== 'running')) prime(ctx)
+    monitorAudio(ctx)
+    if (!cycle && ctx.state === 'running') {
+      if (!pendingResume?.cycle) clearResume()
       syncAudio()
       return
     }
-    // A resume outside user activation can stay pending indefinitely on iOS.
-    // A real gesture may supersede it without creating a second music source.
-    if (pendingResume && !gesture) return
+    if (
+      pendingResume &&
+      (!gesture || (pendingResume.cycle && pendingResume.gesture))
+    )
+      return
     clearResume()
-    const attempt = { gesture }
+    const attempt = { gesture, cycle: cycle || ctx.state === 'interrupted' }
     pendingResume = attempt
+    const current = () => attempt === pendingResume && ctx === audio
     const finish = () => {
-      if (pendingResume !== attempt || ctx !== audio) return
+      if (!current()) return
       clearResume()
       if (!paused && ctx.state !== 'running' && gesture) failed = true
       syncAudio()
     }
     resumeTimer = setTimeout(finish, 1200)
+    // In the interrupted state WebKit may require suspend before resume.
+    // Queue both calls while activation is still valid. Ignore stale promises.
+    if (attempt.cycle) ctx.suspend().catch(() => {})
     ctx.resume().then(finish, finish)
   } catch {
     clearResume()
     failed = true
+    syncAudio()
   }
 }
 function pauseAudio() {
   paused = true
+  primed = stalled = false
+  touchPrimedFor = null
   clearResume()
   clearTimeout(clockCheck)
+  clockCheck = 0
   syncAudio()
   if (audio?.state === 'running') audio.suspend().catch(() => {})
 }
@@ -770,36 +880,35 @@ function restoreAudio() {
   if (document.hidden) return
   paused = false
   if (!audio) return
+  audioRoute(config.sound || config.music)
   wakeAudio()
-  // Some WebKit versions report "running" while the audio clock is frozen.
-  const ctx = audio,
-    t = ctx.currentTime
-  clearTimeout(clockCheck)
-  clockCheck = setTimeout(() => {
-    if (
-      !paused &&
-      audio === ctx &&
-      ctx.state === 'running' &&
-      ctx.currentTime === t
-    ) {
-      failed = true
-      syncAudio()
-    }
-  }, 650)
 }
 document.addEventListener('visibilitychange', () =>
   document.hidden ? pauseAudio() : restoreAudio(),
 )
+document.addEventListener('freeze', pauseAudio)
+document.addEventListener('resume', restoreAudio)
 window.addEventListener('pagehide', pauseAudio)
 window.addEventListener('pageshow', restoreAudio)
 window.addEventListener('focus', restoreAudio)
-function unlockAudio() {
-  if (!document.hidden) paused = false
+function unlockAudio(event) {
+  if (document.hidden) return
+  paused = false
+  if (
+    !config.sound &&
+    !config.music &&
+    !(admin.open && (draft?.music || draft?.sound))
+  )
+    return
+  // A touch pointerdown may precede transient user activation on iPad.
+  if (event.type === 'touchend' && touchPrimedFor !== audio) primed = false
   wakeAudio(true)
+  if (event.type === 'touchend' && primed) touchPrimedFor = audio
 }
 for (const event of [
   'pointerdown',
   'pointerup',
+  'touchstart',
   'touchend',
   'keydown',
   'click',
@@ -918,7 +1027,7 @@ function launch(input) {
   // Stock alone decides whether the event has ended. Never draw a prize
   // assigned zero weight, even when it is the only one still available.
   if (
-    config.mode === 2 &&
+    usesLottery(config) &&
     !config.grades.some((g) => available(g) && g.weight > 0)
   ) {
     alert('スタッフにお声がけください')
@@ -928,7 +1037,7 @@ function launch(input) {
   state = 'flying'
   $('intro').hidden = true
   message('')
-  if (config.mode === 2) targets ??= plan(config)
+  if (usesLottery(config)) targets ??= plan(config)
   const { frames, end } = simulate(config, input, targets?.[shots.length])
   rustle(0.14, 4600, 0.65, 950)
   rustle(1.8, 1200, 0.12, 360)

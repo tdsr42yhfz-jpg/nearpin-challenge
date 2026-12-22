@@ -170,7 +170,7 @@ function oddsRow(i) {
 
 function renderOdds() {
   admin.innerHTML = `<div id="panel" class="oddsPanel">
-    <div class="heading">抽選確率の設定<button onclick="closeOdds()">在庫に戻る</button></div>
+    <div class="heading">抽選確率の設定<button onclick="closeOdds()">${tab === 2 ? '基本設定に戻る' : '在庫に戻る'}</button></div>
     <div id="body">
       <div class="oddsChoices" role="group" aria-label="抽選の難易度">
         ${oddsNames.map((name, i) => btn(name, 'chooseOdds(' + i + ')')).join('')}
@@ -255,7 +255,7 @@ function refreshOdds(editing) {
             '上位が当たりにくい配分',
             '上位が非常に当たりにくい配分',
             '自由に配分',
-          ][level]) + '　・　抽選モードのみ'
+          ][level]) + '　・　抽選にのみ適用'
   for (const button of admin.querySelectorAll('.oddsActions button'))
     button.disabled = disabled
   for (const row of admin.querySelectorAll('.chance')) {

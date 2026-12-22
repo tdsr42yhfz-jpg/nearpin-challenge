@@ -11,9 +11,10 @@ const {
   available,
   stockBalance,
   mergeSpecialPrize,
+  usesLottery,
 } = Function(
   fs.readFileSync(__dirname + '/engine.js', 'utf8') +
-    ';return {defaults,simulate,aim,plan,settle,rank,draw,available,stockBalance,mergeSpecialPrize}',
+    ';return {defaults,simulate,aim,plan,settle,rank,draw,available,stockBalance,mergeSpecialPrize,usesLottery}',
 )()
 const skill = { ...defaults, mode: 0 }
 for (const width of [375, 390, 768, 1024]) {
@@ -221,3 +222,61 @@ for (let count = 2; count <= 30; count++) {
   }
 }
 console.log('PASS draw profiles, stock, locks and exact totals')
+
+// A lottery-assisted flick affects only the flight, never the winning tier.
+assert(!usesLottery(defaults))
+assert(!usesLottery({ ...skill, assistDraw: true }))
+assert(usesLottery({ ...defaults, mode: 2 }))
+for (const count of [1, 2, 5]) {
+  for (const yards of [10, 50, 250]) {
+    for (let winner = 0; winner < 5; winner++) {
+      const c = {
+        ...structuredClone(defaults),
+        mode: 1,
+        assistDraw: true,
+        count,
+        yards,
+      }
+      assert(usesLottery(c))
+      c.grades.forEach((g, i) => {
+        g.weight = i === winner ? 100 : 0
+        g.won = 0
+      })
+      const targets = plan(c)
+      const shots = targets.map((target, i) => {
+        const input = aim(c, i % 2 ? -0.18 : 0.12, 0.24, i % 2 ? 80 : 510)
+        const { frames, end } = simulate(c, input, target)
+        assert.equal(end.d, Math.hypot(target.x, target.y))
+        assert.equal(frames.at(-1).x, end.x)
+        assert.equal(frames.at(-1).y, end.y)
+        assert.equal(
+          frames.filter((f, j) => j && frames[j - 1].z > 0 && f.z === 0).length,
+          3,
+        )
+        assert(frames.every((f) => Number.isFinite(f.x + f.y + f.z)))
+        return end
+      })
+      const r = settle(c, shots)
+      assert(r.assistDraw && r.mode === 1)
+      assert.equal(r.issued, c.grades[winner].name)
+      assert.equal(
+        c.grades.reduce((n, g) => n + g.won, 0),
+        1,
+      )
+    }
+  }
+}
+const stock = structuredClone(defaults)
+stock.assistDraw = true
+stock.grades.forEach((g, i) =>
+  Object.assign(g, { limited: true, limit: i === 3 ? 1 : 0, won: 0 }),
+)
+assert.equal(
+  rank(stock.grades, Math.hypot(...Object.values(plan(stock)[0]))),
+  3,
+)
+stock.grades[3].won++
+assert.equal(plan(stock), null)
+console.log(
+  'PASS assisted draws, bounce and stop, multi-shot awards and exhaustion',
+)

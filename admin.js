@@ -78,6 +78,7 @@ function edit(el, k, i) {
         ? el.checked
         : el.value
   if (k === 'limited') render(true)
+  if (k === 'store' || k === 'brand') previewClub()
   if (i >= 0) updateRow(i)
   validate()
 }
@@ -146,7 +147,9 @@ function valid(c) {
     )
       return '球数・個数・確率を確認してください'
   }
-  if (c.mode === 2 && Math.abs(total(c) - 100) > 1e-8)
+  if ('assistDraw' in c && typeof c.assistDraw !== 'boolean')
+    return 'アシストの判定方式を確認してください'
+  if (usesLottery(c) && Math.abs(total(c) - 100) > 1e-8)
     return '抽選確率の合計を100%にしてください'
   return ''
 }
@@ -251,6 +254,7 @@ function layoutSettings() {
   style.height = h < height - 1 ? h + 'px' : ''
   style.setProperty('--dialog-width', style.width)
   style.setProperty('--dialog-height', style.height)
+  if ($('clubPreview')) fitClubName($('clubPreview'))
   const scroller = cal.open ? cal : h < 285 || $('login') ? admin : $('body')
   if (!scroller || resetDialog.open) return
   const focus = document.activeElement
@@ -348,7 +352,10 @@ function render(keep = false) {
       ? '<button id="openOdds" onclick="openOdds()"><span>抽選確率を設定</span><b id="sum"></b></button>'
       : '') +
     '</div><button class="primary" id="save" onclick="save()">設定を保存</button></footer></div>'
-  if (tab === 1) refreshBallPreview()
+  if (tab === 1) {
+    refreshBallPreview()
+    previewClub()
+  }
   if (tab === 2) report()
   if (stockSaving) $('panel').inert = true
   $('body').scrollTop = scroll || 0
@@ -365,6 +372,33 @@ async function save() {
     validate()
   }
 }
+function setAssistDecision(value) {
+  draft.assistDraw = value === 'draw'
+  if (isAssistDraw(draft) && Math.abs(total(draft) - 100) > 1e-8) {
+    draft.drawOdds = oddsFor(draft)
+    applyOdds(draft)
+  }
+  render(true)
+}
+function assistDecision() {
+  if (draft.mode !== 1) return ''
+  return (
+    '<label>判定方式<select id="assistDecision" onchange="setAssistDecision(this.value)">' +
+    '<option value="skill">実力アシスト方式</option><option value="draw" ' +
+    (isAssistDraw(draft) ? 'selected' : '') +
+    '>確率抽選方式</option></select></label>' +
+    (isAssistDraw(draft)
+      ? '<small>フリックで抽選します。お客様には「抽選モード」と表示されます。</small>' +
+        btn(
+          '抽選確率を設定　' + oddsNames[oddsFor(draft).selected] + '　›',
+          'openOdds()',
+          'editOdds',
+        )
+      : '')
+  )
+}
+const historyMode = (r) =>
+  isAssistDraw(r) ? 'アシスト（確率抽選）' : modes[r.mode]
 function basic() {
   const f = fieldInput
   return (
@@ -374,6 +408,7 @@ function basic() {
       'モード',
       modes.map((m) => m + 'モード'),
     ) +
+    assistDecision() +
     '<div>難易度<div class="row">' +
     [30, 50, 100]
       .map((n, i) =>
@@ -401,7 +436,9 @@ function basic() {
     f('sensitivity', 'フリック感度（%）', 10, 300) +
     (draft.mode === 1
       ? select('assist', 'アシストの強さ', ['弱', '中', '強']) +
-        '<small>方向と飛距離を補正し、弱いショットを補助して飛びすぎを抑えます。</small>' +
+        (isAssistDraw(draft)
+          ? '<small>アシストの強さは飛び方にのみ影響します。</small>'
+          : '<small>方向と飛距離を補正し、弱いショットを補助して飛びすぎを抑えます。</small>') +
         f('guide', 'ピン方向ガイド') +
         f('tutorial', 'フリックのお手本')
       : '') +
@@ -443,6 +480,16 @@ function basic() {
     '</details>'
   )
 }
+function previewClub() {
+  const preview = $('clubPreview')
+  if (!preview) return
+  const name = draft.brand ? draft.store.trim() : ''
+  preview.hidden = !name || draft.premium === true
+  preview.firstElementChild.textContent = name
+  fitClubName(preview)
+  if (!config.premium) showClubName(draft)
+}
+admin.addEventListener('close', () => showClubName(config))
 function eventForm() {
   const f = fieldInput
   return (
@@ -453,6 +500,7 @@ function eventForm() {
     f('sub', 'サブタイトル', 0, 36) +
     select('theme', 'コーステーマ', themes) +
     f('store', '店舗名') +
+    '<div id="clubPreview" aria-label="店舗名プレビュー" hidden><span></span></div>' +
     f('brand', '店舗名・ロゴを表示') +
     '<h3>開催期間</h3>' +
     dates('draft') +
@@ -1389,7 +1437,7 @@ function more(from, rows = filtered()) {
           '<p>' +
           new Date(r.time).toLocaleString('ja-JP') +
           '　' +
-          modes[r.mode] +
+          historyMode(r) +
           '<br>' +
           r.shots.map((s) => dist(s.d)).join(' / ') +
           '<br>ベスト ' +
@@ -1435,7 +1483,7 @@ function csv() {
     ],
     ...filtered().map((r) => [
       new Date(r.time).toLocaleString('ja-JP'),
-      modes[r.mode],
+      historyMode(r),
       r.shots.map((p) => p.d.toFixed(4)).join(' / '),
       r.best.d.toFixed(4),
       r.grade,

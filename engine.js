@@ -109,6 +109,8 @@ function mergeSpecialPrize(c) {
 }
 const rank = (grades, d) =>
   grades.findIndex((g) => g.max === null || d <= g.max)
+const isAssistDraw = (c) => c.mode === 1 && c.assistDraw === true
+const usesLottery = (c) => c.mode === 2 || isAssistDraw(c)
 function draw(grades, random = Math.random) {
   const odds = grades.map((g) => (available(g) ? g.weight : 0))
   let n = odds.reduce((a, b) => a + b, 0) * random()
@@ -136,6 +138,7 @@ function settle(c, shots) {
   return {
     time: Date.now(),
     mode: c.mode,
+    ...(isAssistDraw(c) ? { assistDraw: true } : {}),
     shots,
     best,
     grade: c.grades[i].name,
@@ -170,6 +173,63 @@ function aim(c, dx, up, ms) {
   return { angle, power }
 }
 const step = 1 / 180
+// A flick still controls the shape and side of the flight. The sampled
+// distance is fixed before launch and is never changed by the animation.
+function assistedFlight(c, angle, power, target, length, gravity, frames) {
+  const x =
+    Math.abs(angle) > 0.015 ? Math.sign(angle) * Math.abs(target.x) : target.x
+  const y = target.y < -length * 0.6 ? -target.y : target.y
+  const distance = Math.hypot(x, y + length)
+  const surface = terrain(c, x, y)
+  const speed = Math.min(
+    distance * 0.2,
+    surface === 'sand' ? 0.5 : surface === 'rough' ? 0.95 : 1.55,
+  )
+  const decel = surface === 'sand' ? 8 : surface === 'rough' ? 4 : 1.35
+  const flightSteps = Math.ceil(
+    (Math.sqrt((2 * distance) / gravity) *
+      clamp(1 + (power - 1) * 0.35, 0.87, 1.13)) /
+      step,
+  )
+  const duration = flightSteps * step
+  const lift = Math.min(1.65, gravity * duration * 0.075)
+  const bounce = Math.ceil((2 * lift) / gravity / step)
+  const hop = Math.ceil(bounce * 0.32)
+  const roll = Math.ceil(speed / decel / step)
+  const runout = speed * step * (bounce + hop + roll / 2)
+  const bend = Math.sin(angle) * Math.min(distance, 36) * 0.62
+  for (let j = 1; j <= flightSteps; j++) {
+    const a = j / flightSteps
+    const along = a * (1 - runout / distance)
+    frames.push({
+      x: x * along + bend * a * (1 - a) ** 2,
+      y: -length + (y + length) * along,
+      z: (gravity * duration ** 2 * a * (1 - a)) / 2,
+    })
+  }
+  // Solve backwards from rest, with continuous speed into the roll.
+  for (let j = 1; j <= bounce + hop + roll; j++) {
+    const remaining = bounce + hop - j
+    const gap =
+      speed *
+      step *
+      (remaining >= 0
+        ? remaining + roll / 2
+        : (roll + remaining) ** 2 / (2 * roll))
+    const up =
+      j <= bounce
+        ? j * (bounce - j)
+        : j <= bounce + hop
+          ? (j - bounce) * remaining
+          : 0
+    frames.push({
+      x: x - (x * gap) / distance,
+      y: y - ((y + length) * gap) / distance,
+      z: (gravity * step ** 2 * up) / 2,
+    })
+  }
+  return { x, y }
+}
 // Coordinates in metres, cup at origin. Fixed time steps independent of rendering.
 function simulate(c, { angle, power }, target) {
   const length = c.yards * 0.9144,
@@ -189,7 +249,12 @@ function simulate(c, { angle, power }, target) {
     hole = false
   const record = () => frames.push({ x, y, z })
   record()
-  if (target) {
+  if (target && isAssistDraw(c)) {
+    const stop = assistedFlight(c, angle, power, target, length, g, frames)
+    x = stop.x
+    y = stop.y
+    hole = !x && !y
+  } else if (target) {
     const t = Math.sqrt((2 * length) / g),
       n = Math.ceil(t / step)
     for (let j = 1; j <= n; j++) {
