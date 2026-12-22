@@ -117,7 +117,7 @@ h1 {
   vertical-align: middle;
 }
 #score,
-#gear,
+:is(#gear, #backToStart),
 #weather,
 #hint,
 #shoot,
@@ -128,7 +128,7 @@ h1 {
   box-shadow: 0 4px 12px #001c252b;
 }
 #score,
-#gear {
+:is(#gear, #backToStart) {
   top: var(--top);
 }
 #score {
@@ -160,7 +160,7 @@ h1 {
   stroke-width: 2;
   width: 1.9em;
 }
-#gear {
+:is(#gear, #backToStart) {
   right: max(2.2%, env(safe-area-inset-right));
   border-radius: 50%;
   width: clamp(46px, 4.3vw, 70px);
@@ -169,7 +169,7 @@ h1 {
   display: grid;
   place-items: center;
 }
-#gear svg {
+:is(#gear, #backToStart) svg {
   width: 56%;
 }
 #weather {
@@ -242,7 +242,7 @@ h1 {
   #score div {
     padding: 0 0.85em;
   }
-  #gear {
+  :is(#gear, #backToStart) {
     right: 4%;
   }
   #weather {
@@ -949,7 +949,7 @@ main:has(#result:not([hidden])) {
   max-width: 100%;
 }
 #score,
-#gear {
+:is(#gear, #backToStart) {
   background: #013b34e8;
 }
 @media (min-aspect-ratio: 6/5) and (max-aspect-ratio: 7/5) {
@@ -975,7 +975,7 @@ main:has(#result:not([hidden])) {
   #again {
     padding: 0.5em;
   }
-  #gear {
+  :is(#gear, #backToStart) {
     width: 44px;
   }
 }
@@ -1012,9 +1012,9 @@ main:has(#result:not([hidden])) {
 /* Year-end invitational */
 #startYear,
 header .crest,
-.premium.opening :is(#score, #hint, #shoot, #weather),
+#game.opening :is(#score, #hint, #shoot, #weather),
 .premium header > svg:first-child,
-.premium:not(.opening) header {
+#game:not(.opening) header {
   display: none;
 }
 .premium {
@@ -1169,7 +1169,7 @@ header .crest,
   background: #031d18cc;
   font-family: sans-serif;
 }
-.premium #gear,
+.premium :is(#gear, #backToStart),
 .premium #score,
 .premium #hint,
 .premium #notice,
@@ -1179,7 +1179,7 @@ header .crest,
   border: 1px solid #efd08a;
   box-shadow: var(--rim);
 }
-.premium #gear {
+.premium :is(#gear, #backToStart) {
   top: max(3.8vmin, env(safe-area-inset-top));
   right: max(3.8vmin, env(safe-area-inset-right));
   width: clamp(46px, 6.4vmin, 70px);
@@ -2197,4 +2197,101 @@ header:has(#clubName:not([hidden])) {
 }
 .sideTitle #clubName {
   height: max(26px, min(3vh, 5vw));
+}
+
+/* Both courses share the tee, flag and start-button positions. */
+#game #backToStart {
+  background: #062d29a6;
+  border: 1px solid #ffffff96;
+  box-shadow: 0 2px 7px #001d2730;
+}
+.opening:not(.premium) #intro {
+  background:
+    linear-gradient(#002e49a8, #00366338 19%, transparent 36%, transparent 69%, #002a1cc9),
+    radial-gradient(ellipse 78% 77%, transparent 50%, #032c277d);
+}
+.opening:not(.premium) header {
+  top: max(5.8%, env(safe-area-inset-top));
+  width: 92%;
+}
+.opening:not(.premium) header > svg:first-child {
+  height: min(6.2vh, 10vw);
+  filter: drop-shadow(0 2px 2px #00334599);
+}
+.opening:not(.premium) #clubName {
+  max-width: min(78vw, calc(100vw - 2 * (max(4vw, env(safe-area-inset-right)) + 52px)));
+  margin-inline: auto;
+}
+.opening:not(.premium) h1 {
+  font-size: min(8.95vw, 9.4vh);
+  margin: 0.12em 0 0.19em;
+  text-shadow:
+    0 0.065em var(--ink),
+    0 0.105em 0.01em #022f32,
+    0 0.135em 0.13em #001e37aa;
+}
+.opening:not(.premium) #sub {
+  font-size: min(4.3vw, 3vh);
+  letter-spacing: 0.08em;
+  text-wrap: balance;
+  text-shadow: 0 1px 4px #002e36, 0 0 10px #012934;
+}
+.opening:not(.premium) #extra {
+  margin: 0.5em auto 0;
+  padding: 0.26em 1em;
+  width: fit-content;
+  border-radius: 2em;
+  background: #032d31ad;
+  color: #fff6d8;
+}
+.opening:not(.premium) #startYear {
+  border-radius: 5em;
+  font-family: inherit;
+  font-weight: 900;
+  font-size: clamp(21px, min(6.4vw, 3.62vh), 42px);
+  line-height: 1.1;
+  letter-spacing: 0.14em;
+  text-indent: 0.14em;
+  color: #053f33;
+  background: linear-gradient(#fff8cf, #ffe399 48%, #f3c059);
+  box-shadow: inset 0 2px 0 #fffbe2, 0 4px 0 #a97621, 0 9px 20px #00180cd9;
+}
+.opening:not(.premium) #startYear:before {
+  border-radius: inherit;
+  border-color: #b48235a6;
+}
+.opening:not(.premium) #startYear svg {
+  height: 1.15em;
+  width: 1.15em;
+  right: 7.5%;
+  padding: 0.255em;
+  border-radius: 50%;
+  background: #074d3f;
+  color: #fff3bf;
+}
+@media (max-aspect-ratio: 4/5) {
+  .opening:not(.premium) header {
+    top: max(9%, calc(env(safe-area-inset-top) + 3vh));
+  }
+  .opening:not(.premium) #clubName {
+    max-width: 100%;
+  }
+  .opening:not(.premium) header:has(#clubName:not([hidden])) {
+    top: max(9%, calc(var(--top) + 50px));
+  }
+  .opening:not(.premium) h1 {
+    margin: 0.31em 0;
+  }
+}
+@media (max-height: 520px) {
+  .opening:not(.premium) header {
+    top: max(3.8%, env(safe-area-inset-top));
+    width: 76%;
+  }
+  .opening:not(.premium) h1 {
+    font-size: 8.6vh;
+  }
+  .opening:not(.premium) #sub {
+    font-size: max(12px, 3vh);
+  }
 }

@@ -109,8 +109,25 @@ function dist(d) {
   const mm = Math.ceil(d * 1000 - 1e-9)
   return d < 1 ? mm / 10 + ' cm' : mm / 1000 + ' m'
 }
+// Navigation never starts a new round. A paused draw keeps its original
+// targets and completed shots until the result has been committed.
+function setOpening(open) {
+  game.classList.toggle('opening', open)
+  $('gear').hidden = !open
+  $('backToStart').hidden = open
+  $('backToStart').disabled = open
+  $('startYear').firstElementChild.textContent = shots.length
+    ? 'つづきから'
+    : 'スタート'
+}
 $('startYear').onclick = () => {
-  game.classList.remove('opening')
+  if (state !== 'ready' || admin.open || !game.classList.contains('opening')) return
+  setOpening(false)
+  resize()
+}
+$('backToStart').onclick = () => {
+  if (state !== 'ready' || admin.open || drag || game.classList.contains('opening')) return
+  setOpening(true)
   resize()
 }
 function showClubName(settings) {
@@ -145,6 +162,9 @@ function reset() {
   clearTimeout(timer)
   shots = []
   targets = null
+  presentStart()
+}
+function presentStart() {
   cancelFlick(false)
   active = null
   const c = config
@@ -155,7 +175,7 @@ function reset() {
   message('')
   const premium = c.premium === true
   game.classList.toggle('premium', premium)
-  game.classList.toggle('opening', premium)
+  setOpening(true)
   const heading = document.querySelector('h1')
   heading.textContent = premium ? '年末ニアピンチャレンジ' : c.title
   if (!premium && c.title === 'ニアピンチャレンジ') {
@@ -172,7 +192,7 @@ function reset() {
       : '') +
     (c.period && (c.start || c.end) ? '　' + c.start + ' 〜 ' + c.end : '')
   $('yards').textContent = c.yards
-  $('left').textContent = c.count
+  $('left').textContent = c.count - shots.length
   $('weather').textContent = c.wind
     ? '風 ' +
       ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'][c.dir / 45] +
@@ -210,7 +230,6 @@ function reset() {
   $('eventEnd').hidden = !ended
   if (ended) {
     state = 'empty'
-    game.classList.remove('opening')
     $('hint').hidden = $('shoot').hidden = true
   }
   back.onload = paint
@@ -1070,7 +1089,7 @@ $('shoot').onclick = () => {
   launch({ power: 1, angle: 0 })
 }
 function launch(input) {
-  if (state !== 'ready') return
+  if (state !== 'ready' || admin.open || game.classList.contains('opening')) return
   // Stock alone decides whether the event has ended. Never draw a prize
   // assigned zero weight, even when it is the only one still available.
   if (
@@ -1082,6 +1101,7 @@ function launch(input) {
   }
   stopPrizePages()
   state = 'flying'
+  $('backToStart').disabled = true
   $('intro').hidden = true
   message('')
   if (usesLottery(config)) targets ??= plan(config)
@@ -1141,6 +1161,7 @@ async function finish() {
       $('left').textContent = config.count - shots.length
       $('intro').hidden = false
       state = 'ready'
+      $('backToStart').disabled = false
       resize()
     }, 1600)
     return

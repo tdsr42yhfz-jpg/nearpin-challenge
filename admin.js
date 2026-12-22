@@ -36,9 +36,7 @@ function fieldInput(k, label, min, max, step = 1, i = -1) {
         ? 'checkbox'
         : typeof v === 'number'
           ? 'number'
-          : k === 'pin'
-            ? 'password'
-            : 'text'
+          : 'text'
   const attr =
     type === 'checkbox'
       ? v
@@ -82,14 +80,20 @@ function edit(el, k, i) {
   if (i >= 0) updateRow(i)
   validate()
 }
-function valid(c) {
+function valid(c, restoring = false) {
   if (!c || !Array.isArray(c.grades) || c.grades.length < 2)
     return '等級を2つ以上設定してください'
   for (const k of Object.keys(defaults))
     if (typeof c[k] !== typeof defaults[k]) return '設定形式を確認してください'
   if (!c.title.trim()) return 'イベント名を入力してください'
-  if (c.pin && !/^\d{4,8}$/.test(c.pin))
-    return 'PINは数字4〜8桁で設定してください'
+  if ('pinEnabled' in c && typeof c.pinEnabled !== 'boolean')
+    return 'PINコード認証の設定を確認してください'
+  if (
+    (pinActive(c) || c.pin) &&
+    !/^\d{1,6}$/.test(c.pin) &&
+    !(restoring && pinActive(c) && /^\d{7,8}$/.test(c.pin))
+  )
+    return 'PINは数字1〜6桁で設定してください'
   if (c.start && c.end && c.end < c.start) return '開催期間が正しくありません'
   if (
     ('ballSize' in c &&
@@ -168,8 +172,28 @@ const limits = [
   ['seconds', 1, 3600],
 ]
 const total = (c) => c.grades.reduce((s, g) => s + g.weight, 0)
+// A paused participant keeps the same draw, distance rules and shot count.
+function roundError(c) {
+  if (!shots.length) return ''
+  if (
+    c.count !== config.count ||
+    c.mode !== config.mode ||
+    isAssistDraw(c) !== isAssistDraw(config) ||
+    c.grades.length !== config.grades.length ||
+    c.grades.some((g, i) => {
+      const current = config.grades[i]
+      return (
+        g.max !== current.max ||
+        g.weight !== current.weight ||
+        (available(current) && !available(g))
+      )
+    })
+  )
+    return '判定・回数の変更や在庫切れの設定はプレイ終了後に行ってください'
+  return ''
+}
 function validate() {
-  const error = valid(draft)
+  const error = valid(draft) || roundError(draft)
   $('error').textContent = error
   $('save').disabled = !!error || pending > 0
   if ($('sum'))
@@ -300,22 +324,86 @@ window.visualViewport?.addEventListener('resize', viewportChanged)
 window.visualViewport?.addEventListener('scroll', queueLayout)
 new ResizeObserver(viewportChanged).observe(game)
 
+function pinActive(settings) {
+  return settings.pinEnabled ?? Boolean(settings.pin)
+}
+function pinFields() {
+  return `<label>PINコード認証<input id="pinEnabled" type="checkbox"
+    ${pinActive(draft) ? 'checked' : ''}
+    onchange="draft.pinEnabled=this.checked;validate()"></label>
+    <label>管理者PIN<input id="pinCode" type="password" inputmode="numeric"
+    autocomplete="new-password" maxlength="6" placeholder="数字1〜6桁"
+    value="${esc(draft.pin)}" oninput="editPin(this)"></label>`
+}
+function editPin(input) {
+  draft.pin = input.value
+  $('pinEnabled').checked = draft.pinEnabled = Boolean(draft.pin)
+  validate()
+}
 $('gear').onclick = () => {
-  if (!['ready', 'empty'].includes(state) || shots.length || drag) return
-  openSettingsDialog(admin)
-  if (config.pin) {
-    admin.innerHTML =
-      '<form id="login"><h2>管理者PIN</h2><input type="password" inputmode="numeric" maxlength="8" aria-label="管理者PIN"><p></p><button class="primary">確認</button> ' +
-      btn('キャンセル', 'admin.close()') +
-      '</form>'
-    const f = $('login')
-    f.querySelector('input').focus()
-    f.onsubmit = (e) => {
-      e.preventDefault()
-      if (f.querySelector('input').value === config.pin) enter()
-      else f.querySelector('p').textContent = 'PINが違います'
+  if (
+    !game.classList.contains('opening') ||
+    !['ready', 'empty'].includes(state) ||
+    admin.open ||
+    drag ||
+    stockSaving
+  )
+    return
+  if (pinActive(config)) {
+    login()
+    openSettingsDialog(admin)
+    $('login').querySelector('input').focus()
+  } else {
+    enter()
+    openSettingsDialog(admin)
+  }
+}
+function login(migrate = false) {
+  // Only an exact match against an existing long PIN unlocks migration.
+  const legacy = /^\d{7,8}$/.test(config.pin)
+  const label = migrate ? '新しい管理者PIN' : '管理者PIN'
+  const limit = legacy && !migrate ? config.pin.length : 6
+  admin.innerHTML = `<form id="login"><h2>${label}</h2>
+    ${migrate ? '<p>数字1〜6桁で新しいPINを設定してください。</p>' : ''}
+    <input type="password" inputmode="numeric" autocomplete="off"
+      maxlength="${limit}" aria-label="${label}" required>
+    <p role="alert"></p>
+    <button class="primary">${migrate ? '保存' : '確認'}</button>
+    <button type="button" onclick="admin.close()">キャンセル</button></form>`
+  const f = $('login')
+  const input = f.querySelector('input')
+  const error = f.querySelector('[role=alert]')
+  f.onsubmit = async (event) => {
+    event.preventDefault()
+    const code = input.value
+    if (!migrate) {
+      if (code !== config.pin) {
+        error.textContent = 'PINが違います'
+        input.select()
+        return
+      }
+      if (legacy) {
+        login(true)
+        $('login').querySelector('input').focus()
+        return
+      }
+    } else {
+      if (!/^\d{1,6}$/.test(code)) {
+        error.textContent = '数字1〜6桁で入力してください'
+        return
+      }
+      if (f.inert) return
+      f.inert = true
+      try {
+        await commit({ ...config, pin: code })
+      } catch (e) {
+        f.inert = false
+        error.textContent = e.message
+        return
+      }
     }
-  } else enter()
+    if (admin.open && f.isConnected) enter()
+  }
 }
 function enter() {
   draft = structuredClone(config)
@@ -367,11 +455,13 @@ function render(keep = false) {
   validate()
 }
 async function save() {
+  if ($('save').disabled || valid(draft) || roundError(draft)) return
   $('save').disabled = true
   try {
     await commit(draft)
     admin.close()
-    reset()
+    syncAudio()
+    presentStart()
   } catch (e) {
     alert(e.message)
     validate()
@@ -475,8 +565,8 @@ function basic() {
     f('delay', 'タップ解禁まで（秒）', 0, 60, 0.1) +
     f('auto', '自動で最初に戻る') +
     f('seconds', '結果表示時間（秒）', 1, 3600) +
-    '<h3>端末管理</h3><small>PINは誤操作防止用です。空欄で解除できます。</small>' +
-    f('pin', '管理者PIN', 0, 8) +
+    '<h3>端末管理</h3><small>先頭の0も使えます。PINを空欄にすると認証はオフになります。</small>' +
+    pinFields() +
     '<details ontoggle="if(this.open)this.scrollIntoView()"><summary>履歴・集計・CSV出力</summary><div id="search"></div><div id="data"></div></details>' +
     '<details><summary>バックアップとリセット</summary><p>保存済みの設定・PIN・画像・在庫・全履歴が含まれます。ファイルは安全に保管してください。</p>' +
     btn('バックアップを保存', 'backup()') +
@@ -942,7 +1032,7 @@ async function saveInventory(next, rollback, refreshGame = false) {
     $('panel').inert = false
   }
   if (refreshGame && (state === 'empty') !== !config.grades.some(available)) {
-    reset()
+    presentStart()
   } else {
     // Display order is auto-saved even if the settings dialog is just closed.
     updatePrizeList()
@@ -1532,18 +1622,24 @@ async function replaceData(c, rows) {
   try {
     await commit(c, null, rows)
     admin.close()
-    reset()
+    syncAudio()
+    presentStart()
   } catch (e) {
     alert(e.message)
   }
 }
 async function restore(input) {
   if (!input.files.length) return
+  if (shots.length) {
+    input.value = ''
+    alert('プレイ終了後にバックアップを復元してください')
+    return
+  }
   try {
     const data = JSON.parse(await input.files[0].text())
     if (
       data.version !== 1 ||
-      valid(data.config) ||
+      valid(data.config, true) ||
       !Array.isArray(data.logs) ||
       !data.logs.every(
         (r) =>
