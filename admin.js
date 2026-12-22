@@ -199,13 +199,8 @@ function openSettingsDialog(dialog) {
 for (const dialog of dialogs) {
   dialog.addEventListener('close', () => {
     syncDialogs()
-    if (admin.open) queueLayout()
-    else {
-      cancelAnimationFrame(layoutFrame)
-      layoutFrame = 0
-      clearTimeout(settleTimer)
-      clearTimeout(finalTimer)
-    }
+    if (!admin.open) lastBounds = undefined
+    queueLayout()
   })
 }
 document.addEventListener('keydown', (event) => {
@@ -240,7 +235,7 @@ function layoutSettings() {
   const h = usable ? Math.min(height, v.height) : height
   const x = usable ? clamp(v.offsetLeft, 0, width - w) : 0
   const y = usable ? clamp(v.offsetTop, 0, height - h) : 0
-  const bounds = [x, y, w, h].join(',')
+  const bounds = [width, height, x, y, w, h].join(',')
   if (lastBounds === bounds) return
   cancelHold?.()
   lastBounds = bounds
@@ -267,14 +262,14 @@ function layoutSettings() {
     scroller.scrollTop += rect.bottom - area.bottom
 }
 function queueLayout() {
-  if (!admin.open || layoutFrame) return
+  if (layoutFrame) return
   layoutFrame = requestAnimationFrame(() => {
     layoutFrame = 0
+    syncCourse()
     layoutSettings()
   })
 }
 function viewportChanged() {
-  if (!admin.open) return
   queueLayout()
   // iOS may settle after the last resize event, including in standalone mode.
   clearTimeout(settleTimer)
@@ -282,15 +277,25 @@ function viewportChanged() {
   settleTimer = setTimeout(queueLayout, 160)
   finalTimer = setTimeout(queueLayout, 850)
 }
-function rotateSettings() {
+function interruptInput() {
+  cancelFlick()
   cancelHold?.()
+}
+function rotateViewport() {
+  interruptInput()
+  lastBounds = undefined
   viewportChanged()
 }
+window.addEventListener('blur', interruptInput)
+window.addEventListener('pagehide', interruptInput)
 window.addEventListener('resize', viewportChanged)
-window.addEventListener('orientationchange', rotateSettings)
-window.screen.orientation?.addEventListener('change', rotateSettings)
+window.addEventListener('orientationchange', rotateViewport)
+window.screen.orientation?.addEventListener('change', rotateViewport)
 window.addEventListener('pageshow', viewportChanged)
-document.addEventListener('visibilitychange', viewportChanged)
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) interruptInput()
+  else viewportChanged()
+})
 window.visualViewport?.addEventListener('resize', viewportChanged)
 window.visualViewport?.addEventListener('scroll', queueLayout)
 new ResizeObserver(viewportChanged).observe(game)
@@ -388,7 +393,7 @@ function assistDecision() {
     (isAssistDraw(draft) ? 'selected' : '') +
     '>確率抽選方式</option></select></label>' +
     (isAssistDraw(draft)
-      ? '<small>フリックで抽選します。お客様には「抽選モード」と表示されます。</small>' +
+      ? '<small>フリックでショットし、設定した当選確率で抽選します。</small>' +
         btn(
           '抽選確率を設定　' + oddsNames[oddsFor(draft).selected] + '　›',
           'openOdds()',
@@ -1156,9 +1161,7 @@ function hold(e, i) {
   )
   for (const type of ['pointercancel', 'lostpointercapture'])
     handle.addEventListener(type, cancelHold, opts)
-  window.addEventListener('pagehide', cancelHold, opts)
   window.addEventListener('resize', cancelHold, opts)
-  document.addEventListener('visibilitychange', cancelHold, opts)
 }
 const dayKey = (d) =>
   [

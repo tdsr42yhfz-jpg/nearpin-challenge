@@ -145,7 +145,7 @@ function reset() {
   clearTimeout(timer)
   shots = []
   targets = null
-  drag = null
+  cancelFlick(false)
   active = null
   const c = config
   syncBallLogo()
@@ -156,7 +156,6 @@ function reset() {
   const premium = c.premium === true
   game.classList.toggle('premium', premium)
   game.classList.toggle('opening', premium)
-  $('power').hidden = !premium || c.mode === 2
   const heading = document.querySelector('h1')
   heading.textContent = premium ? '年末ニアピンチャレンジ' : c.title
   if (!premium && c.title === 'ニアピンチャレンジ') {
@@ -187,7 +186,6 @@ function reset() {
       c.tutorial &&
       !matchMedia('(prefers-reduced-motion: reduce)').matches,
   )
-  $('drawLabel').hidden = !isAssistDraw(c)
   $('hint').hidden = c.mode === 2
   $('shoot').hidden = c.mode !== 2
   game.style.setProperty(
@@ -213,7 +211,6 @@ function reset() {
   if (ended) {
     state = 'empty'
     game.classList.remove('opening')
-    $('power').hidden = true
     $('hint').hidden = $('shoot').hidden = true
   }
   back.onload = paint
@@ -231,8 +228,12 @@ function reset() {
   resize()
 }
 function resize() {
-  W = game.clientWidth
-  H = game.clientHeight
+  const width = canvas.clientWidth
+  const height = canvas.clientHeight
+  if (!width || !height) return
+  if (width !== W || height !== H) cancelFlick(false)
+  W = width
+  H = height
   scale = Math.min(W, H)
   X = W / 2
   Y = H * 0.776
@@ -240,6 +241,7 @@ function resize() {
   // The result map has its own ResizeObserver. Keep the covered course still.
   if (config.premium === true && !$('result').hidden) return
   const dpr = Math.min(2, devicePixelRatio)
+  courseRatio = dpr
   canvas.width = W * dpr
   canvas.height = H * dpr
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
@@ -255,18 +257,17 @@ function resize() {
   fitClubName($('clubName'))
   paint()
 }
-// Coalesce resize storms behind the open settings panel. Reallocating
-// the high-DPI game canvas on every keyboard event delays touch handling.
-let courseFrame
-function resizeCourse() {
-  if (courseFrame) return
-  courseFrame = requestAnimationFrame(() => {
-    courseFrame = 0
-    if (W !== game.clientWidth || H !== game.clientHeight) resize()
-  })
+let courseRatio
+// Also run at pointer-down, before Safari's pending resize frame can fire.
+function syncCourse() {
+  if (state === 'loading') return
+  if (
+    W !== canvas.clientWidth ||
+    H !== canvas.clientHeight ||
+    courseRatio !== Math.min(2, devicePixelRatio)
+  )
+    resize()
 }
-window.addEventListener('resize', resizeCourse)
-new ResizeObserver(resizeCourse).observe(game)
 function oval(g, x, y, a, b, color) {
   g.fillStyle = color
   g.beginPath()
@@ -395,7 +396,6 @@ function paint() {
   }
   flag(X, pin, (premium ? 0.141 : 0.128) * H, Math.max(6, H * 0.009))
   if (opening) return yearBall(X, H * 0.709, Math.min(R * 1.24, H * 0.077))
-  if (premium) $('power').style.setProperty('--power', '0%')
   if (c.mode === 1 && c.guide) {
     for (let i = 1; i <= 9; i++)
       oval(
@@ -428,8 +428,6 @@ function paint() {
     g.translate(X, Y)
     g.rotate(Math.atan2(drag.dx, drag.up))
     const power = aim(c, drag.dx, drag.up, Math.max(32, drag.elapsed)).power
-    if (premium)
-      $('power').style.setProperty('--power', Math.min(100, power * 75) + '%')
     const n =
       R +
       Math.min(
@@ -986,38 +984,87 @@ function note(
     return o
   })
 }
+function cancelFlick(redraw = true) {
+  if (!drag) return
+  const { id } = drag
+  drag = null
+  try {
+    if (game.hasPointerCapture(id)) game.releasePointerCapture(id)
+  } catch {} // Safari may have discarded the pointer during rotation.
+  if (redraw) paint()
+}
+function coursePoint(e, rect) {
+  return {
+    x: ((e.clientX - rect.left) * W) / rect.width,
+    y: ((e.clientY - rect.top) * H) / rect.height,
+  }
+}
 game.onpointerdown = (e) => {
+  if (drag && !game.hasPointerCapture(drag.id)) cancelFlick()
   if (
     state !== 'ready' ||
     game.classList.contains('opening') ||
     admin.open ||
     config.mode === 2 ||
-    drag ||
-    Math.hypot(e.clientX - X, e.clientY - Y) > Math.max(54, R * 1.65)
+    e.target.closest('button')
   )
     return
-  game.setPointerCapture(e.pointerId)
-  drag = { id: e.pointerId, x: e.clientX, y: e.clientY, start: e.timeStamp }
+  syncCourse()
+  if (drag) return
+  const rect = canvas.getBoundingClientRect()
+  if (!rect.width || !rect.height) return
+  const { x, y } = coursePoint(e, rect)
+  if (Math.hypot(x - X, y - Y) > Math.max(54, R * 1.65)) return
+  try {
+    game.setPointerCapture(e.pointerId)
+  } catch {
+    return
+  }
+  drag = { id: e.pointerId, x, y, start: e.timeStamp, rect }
 }
-game.onpointermove = (e) => {
-  if (drag?.id !== e.pointerId) return
+function updateFlick(e) {
+  if (drag?.id !== e.pointerId) return false
+  const rect = canvas.getBoundingClientRect()
+  const start = drag.rect
+  // Never combine samples from two different coordinate systems.
+  if (
+    !game.hasPointerCapture(e.pointerId) ||
+    start.width !== rect.width ||
+    start.height !== rect.height ||
+    start.left !== rect.left ||
+    start.top !== rect.top
+  ) {
+    cancelFlick()
+    syncCourse()
+    return false
+  }
+  const { x, y } = coursePoint(e, rect)
   drag.elapsed = e.timeStamp - drag.start
-  drag.dx = (e.clientX - drag.x) / scale
-  drag.up = (drag.y - e.clientY) / scale
-  paint()
+  drag.dx = (x - drag.x) / scale
+  drag.up = (drag.y - y) / scale
+  return true
 }
-game.onpointercancel = () => {
-  drag = null
-  paint()
+// Some touch browsers treat a fast swipe as inertial scrolling and
+// swallow the following tap. Only suppress the native pan on the ball.
+canvas.addEventListener(
+  'touchmove',
+  (e) => {
+    if (drag && e.cancelable) e.preventDefault()
+  },
+  { passive: false },
+)
+game.onpointermove = (e) => {
+  if (updateFlick(e)) paint()
+}
+game.onpointercancel = game.onlostpointercapture = (e) => {
+  if (drag?.id === e.pointerId) cancelFlick()
 }
 game.onpointerup = (e) => {
-  if (drag?.id !== e.pointerId) return
-  game.onpointermove(e)
-  const { dx, up, start } = drag
-  drag = null
-  paint()
-  if (up > 0.045 && e.timeStamp - start < 1200)
-    launch(aim(config, dx, up, Math.max(16, e.timeStamp - start)))
+  if (!updateFlick(e)) return
+  const { dx, up, elapsed } = drag
+  cancelFlick()
+  if (up > 0.045 && elapsed < 1200)
+    launch(aim(config, dx, up, Math.max(16, elapsed)))
 }
 $('shoot').onclick = () => {
   launch({ power: 1, angle: 0 })

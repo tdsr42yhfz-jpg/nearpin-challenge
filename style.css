@@ -198,7 +198,13 @@ h1 {
   border: 2px solid var(--gold);
   box-shadow: 0 4px 12px #00291955;
 }
+#game #hint {
+  padding-inline: 2.33em;
+  justify-content: center;
+}
 #hint svg {
+  position: absolute;
+  left: 0.56em;
   width: 1.22em;
   color: var(--gold);
 }
@@ -385,7 +391,7 @@ dialog {
 }
 /* With the landscape keyboard open, let the entire panel scroll so the
    fixed heading and footer cannot squeeze the editable area down to zero. */
-.shortViewport #admin {
+.shortViewport #admin:has(#panel) {
   overflow: auto;
 }
 .shortViewport #panel {
@@ -1005,7 +1011,7 @@ main:has(#result:not([hidden])) {
 /* Year-end invitational */
 #startYear,
 header .crest,
-.premium.opening :is(#score, #hint, #shoot, #power, #weather),
+.premium.opening :is(#score, #hint, #shoot, #weather),
 .premium header > svg:first-child,
 .premium:not(.opening) header {
   display: none;
@@ -1166,8 +1172,7 @@ header .crest,
 .premium #score,
 .premium #hint,
 .premium #notice,
-.premium #weather,
-#power {
+.premium #weather {
   background: var(--pine);
   color: #fffae9;
   border: 1px solid #efd08a;
@@ -1260,43 +1265,6 @@ header .crest,
   letter-spacing: 0.05em;
   font-size: min(5.65vw, 3.3vh);
   bottom: max(3.7%, var(--bottom));
-}
-#power {
-  position: absolute;
-  isolation: isolate;
-  bottom: 19%;
-  right: max(4vmin, env(safe-area-inset-right));
-  padding: 10px;
-  border-radius: 12px;
-  font-size: clamp(12px, 1.7vmin, 18px);
-  color: #ffe2a3;
-}
-#power div {
-  margin: 0.4em auto 0;
-  position: relative;
-  width: 1.1em;
-  height: 16vh;
-  background: #fff2;
-}
-#power div:after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: repeating-linear-gradient(#06251a 0 2px, transparent 2px 6.25%);
-}
-#power div:before {
-  content: '';
-  position: absolute;
-  inset: 25% -5px auto;
-  height: 2px;
-  background: #ffe098;
-  z-index: 1;
-}
-#power i {
-  position: absolute;
-  inset: auto 0 0;
-  height: var(--power);
-  background: linear-gradient(#fff7bf, #ddac47);
 }
 .premium #result {
   backdrop-filter: none;
@@ -1840,7 +1808,7 @@ header .crest,
   margin: 0.85em auto;
   background: linear-gradient(to right, transparent, #e8c987, transparent);
 }
-#game.ended :is(header, #weather, #score, #power, #hint, #shoot, #startYear) {
+#game.ended :is(header, #weather, #score, #hint, #shoot, #startYear) {
   display: none;
 }
 
@@ -2228,18 +2196,4 @@ header:has(#clubName:not([hidden])) {
 }
 .sideTitle #clubName {
   height: max(26px, min(3vh, 5vw));
-}
-#hint:has(#drawLabel:not([hidden])) {
-  padding: 0.42em 0.85em 0.42em 0.52em;
-  gap: 0.4em;
-  font-size: clamp(14px, min(3.1vh, 4.6vw), 38px);
-}
-#drawLabel {
-  padding: 0.28em 0.65em;
-  font-size: 0.84em;
-  border-radius: 3em;
-  background: #ffe4a3;
-  color: #07382a;
-  font-weight: 800;
-  text-shadow: none;
 }

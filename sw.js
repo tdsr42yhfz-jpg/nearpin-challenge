@@ -1,5 +1,5 @@
 const prefix = 'nearpin-' + self.registration.scope + '-',
-  version = prefix + '14'
+  version = prefix + '15'
 const files = [
   './',
   'index.html',
