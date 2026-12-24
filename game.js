@@ -272,7 +272,6 @@ function resize() {
   }
   ctx.setTransform(pixelsX / W, 0, 0, pixelsY / H, 0, 0)
   layoutCourse()
-  game.classList.remove('sideTitle')
   const title = document.querySelector('h1')
   title.style.fontSize = ''
   if (title.scrollWidth > W * 0.93)
@@ -281,7 +280,7 @@ function resize() {
         title.scrollWidth +
       'px'
   fitClubName($('clubName'))
-  updatePrizeList()
+  updateStartList()
   paint()
 }
 let courseRatio
@@ -1041,7 +1040,6 @@ function launch(input) {
     alert('スタッフにお声がけください')
     return
   }
-  stopPrizePages()
   state = 'flying'
   refreshFlag()
   $('backToStart').disabled = true

@@ -600,7 +600,7 @@ function previewClub() {
 admin.addEventListener('close', () => {
   clearInterval(listPreviewTimer)
   showClubName(config)
-  if (game.classList.contains('opening')) updatePrizeList()
+  if (game.classList.contains('opening')) updateStartList()
 })
 function eventForm() {
   const f = fieldInput
@@ -1059,7 +1059,7 @@ async function saveInventory(next, rollback, refreshGame = false) {
     presentStart()
   } else {
     // Display order is auto-saved even if the settings dialog is just closed.
-    updatePrizeList()
+    updateStartList()
   }
 }
 admin.addEventListener('cancel', (e) => {
