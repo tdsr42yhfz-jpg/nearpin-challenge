@@ -46,12 +46,6 @@ main {
   font-weight: 700;
 }
 #intro {
-  background: linear-gradient(
-    #0058a02b,
-    transparent 34%,
-    transparent 76%,
-    #00251175
-  );
   pointer-events: none;
 }
 button,
@@ -1037,27 +1031,6 @@ header .crest,
   --pine: linear-gradient(155deg, #102752f7, #050f27f5 80%);
   --rim: inset 0 0 0 3px #08152f, inset 0 0 0 4px #d2ae647a, 0 5px 16px #0006;
   background: #04112d;
-}
-.premium #intro {
-  background: linear-gradient(
-    #020e27a8,
-    transparent 27%,
-    transparent 75%,
-    #020b21e3
-  );
-}
-.premium.opening #intro {
-  background:
-    linear-gradient(
-      #040c25aa 0%,
-      #06163870 11%,
-      #06173e47 22%,
-      transparent 34%,
-      transparent 68%,
-      #04153d2b 77%,
-      #020b25ef 100%
-    ),
-    radial-gradient(ellipse 75% 72%, transparent 53%, #040c2350);
 }
 .opening #intro:before,
 .opening #intro:after {
@@ -2210,11 +2183,6 @@ header:has(#clubName:not([hidden])) {
   background: #062d29a6;
   border: 1px solid #ffffff96;
   box-shadow: 0 2px 7px #001d2730;
-}
-.opening:not(.premium) #intro {
-  background:
-    linear-gradient(#002e49a8, #00366338 19%, transparent 36%, transparent 69%, #002a1cc9),
-    radial-gradient(ellipse 78% 77%, transparent 50%, #032c277d);
 }
 .opening:not(.premium) header {
   top: max(5.8%, env(safe-area-inset-top));

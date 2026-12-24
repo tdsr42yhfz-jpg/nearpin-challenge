@@ -68,25 +68,17 @@ function layoutCourse() {
     const anchor = custom && !fallback ? [0.5, 0.5] : current[wide ? 2 : 1]
     const iw = back.naturalWidth || W,
       ih = back.naturalHeight || H
-    // Frame the entire central course, then blend into foreground turf on
-    // tablets. Scale is isotropic even on very wide phone viewports.
-    const phone = !custom && !wide && W / H < iw / ih
-    const view = phone
-      ? Math.max(0.68, (W * ih) / (iw * H))
-      : wide && !custom
-        ? clamp(0.48 / anchor[1], 0.78, 0.94)
-        : 1
-    const zoom = Math.max(W / iw, (H * view) / ih)
+    // Use the original portrait or landscape plate all the way to the
+    // screen edges. Keep its aspect ratio and project its own cup anchor.
+    const zoom = Math.max(W / iw, H / ih)
     const w = iw * zoom,
       h = ih * zoom
     const left = clamp(X - anchor[0] * w, Math.min(0, W - w), 0)
-    const top = phone
-      ? (H - h) * 0.49
-      : clamp(
-          H * (wide ? 0.49 : 0.44) - anchor[1] * h,
-          Math.min(0, H * view - h),
-          0,
-        )
+    const top = clamp(
+      H * (wide ? 0.49 : 0.44) - anchor[1] * h,
+      Math.min(0, H - h),
+      0,
+    )
     plateGeometry = { x: left + anchor[0] * w, y: top + anchor[1] * h }
     if (back.complete && back.naturalWidth) {
       if (scenery.width !== canvas.width || scenery.height !== canvas.height) {
@@ -96,10 +88,8 @@ function layoutCourse() {
       stage.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0)
       stage.imageSmoothingQuality = 'high'
       stage.drawImage(back, left, top, w, h)
-      if (top > 0) skyCap(stage, top, current)
       if (!config.sand && !custom)
         coverBunkers(stage, current, wide, left, top, w, h)
-      teeGround(stage, top + h)
     }
   }
   const opening = game.classList.contains('opening')
@@ -115,123 +105,36 @@ function layoutCourse() {
   layoutFlag()
 }
 
-// Leave room for the title and HUD on a tall phone without discarding
-// the side scenery. Feather the sky into the course's own atmospheric hue.
-function skyCap(g, top, art) {
-  const colour = [
-    '#2886cf',
-    '#458ed9',
-    '#995968',
-    '#4976ba',
-    '#68b6f3',
-    '#1177c9',
-    '#596898',
-    '#211e54',
-    '#030b22',
-  ][courseArt.indexOf(art)]
-  const fade = g.createLinearGradient(
-    0,
-    top + 1,
-    0,
-    top + Math.min(top, H * 0.088) + 3,
-  )
-  fade.addColorStop(0, colour)
-  fade.addColorStop(1, colour + '00')
-  g.fillStyle = fade
-  g.fillRect(0, 0, W, top + H * 0.09 + 4)
-}
-// A close-cut apron with a feathered leading edge, on the actual foreground turf.
-function teeGround(g, bottom) {
-  // A single close-up of grass provides the foreground on 4:3 screens.
-  // Blend its texture with the local palette near the fairway.
-  if (bottom < H - 0.01) {
-    const start = bottom - H * 0.128
-    const apron = document.createElement('canvas')
-    apron.width = Math.min(scenery.width, 1600)
-    apron.height = Math.ceil((apron.width * (H - start)) / W)
-    const a = apron.getContext('2d')
-    const w = apron.width,
-      h = apron.height
-    const base = a.createLinearGradient(0, 0, w, 0)
-    for (let i = 0; i <= 12; i++) {
-      const sample = g.getImageData(
-        Math.floor(((scenery.width - 8) * i) / 12),
-        Math.floor(((bottom - H * 0.034) * scenery.height) / H),
-        8,
-        8,
-      ).data
-      const c = [0, 0, 0]
-      for (let k = 0; k < sample.length; k += 4)
-        for (let j = 0; j < 3; j++) c[j] += sample[k + j]
-      base.addColorStop(
-        i / 12,
-        'rgb(' + c.map((n) => Math.round(n / 64)).join(',') + ')',
-      )
-    }
-    a.fillStyle = base
-    a.fillRect(0, 0, w, h)
-    if (turf.naturalWidth) {
-      const size = Math.max(w, h)
-      a.globalCompositeOperation = 'soft-light'
-      a.globalAlpha = 0.92
-      a.drawImage(turf, 0, 0, size, size)
-      a.globalAlpha = 1
-      a.globalCompositeOperation = 'multiply'
-      a.fillStyle = '#d3dfc8'
-      a.fillRect(0, 0, w, h)
-    }
-    const fade = a.createLinearGradient(
-      0,
-      0,
-      0,
-      (h * (bottom - start - 2)) / (H - start),
-    )
-    fade.addColorStop(0, '#0000')
-    fade.addColorStop(1, '#000')
-    a.globalCompositeOperation = 'destination-in'
-    a.fillStyle = fade
-    a.fillRect(0, 0, w, h)
-    g.drawImage(apron, 0, start, W, H - start)
-  }
-  g.save()
-  g.translate(X, H * 0.91)
-  g.scale(W * 0.64, H * 0.265)
-  const lip = g.createRadialGradient(0, 0, 0, 0, 0, 1.1)
-  lip.addColorStop(0, '#18270638')
-  lip.addColorStop(0.64, '#d4f65c12')
-  lip.addColorStop(0.81, '#fffba024')
-  lip.addColorStop(0.854, '#14340919')
-  lip.addColorStop(1, '#0b250800')
-  g.fillStyle = lip
-  g.fillRect(-1, -1.1, 2, 1.6)
-  g.restore()
-}
-
 function layoutFlag() {
   const { x, y, height, cup } = scene
-  const pad = Math.ceil(cup * 1.8)
+  // Place the canvas on integer CSS pixels, carrying the entire fractional
+  // remainder inside the transform so the DOM never rounds the cup position.
+  const left = Math.floor(x - cup * 1.8)
+  const top = Math.floor(y - height * 1.12)
+  const pad = Math.ceil(x - left)
   const w = Math.ceil(height * 1.56) + pad,
     h = Math.ceil(height * 1.42)
   const d = courseRatio
   pinLayer.width = Math.ceil(w * d)
   pinLayer.height = Math.ceil(h * d)
   Object.assign(pinLayer.style, {
-    top: y - height * 1.12 + 'px',
-    left: x - pad + 'px',
+    top: top + 'px',
+    left: left + 'px',
     width: w + 'px',
     height: h + 'px',
   })
   pinBrush.setTransform(pinLayer.width / w, 0, 0, pinLayer.height / h, 0, 0)
-  scene.offset = pad
+  scene.offset = x - left
+  scene.offsetY = y - top
   refreshFlag()
 }
 function refreshFlag(time = performance.now()) {
   cancelAnimationFrame(flagFrame)
   pinLayer.hidden = state !== 'ready'
   if (!scene || pinLayer.hidden || document.hidden) return
-  const { height, cup, offset } = scene
+  const { height, cup, offset, offsetY } = scene
   pinBrush.clearRect(0, 0, pinLayer.width, pinLayer.height)
-  drawFlag(pinBrush, offset, height * 1.12, height, cup, time)
+  drawFlag(pinBrush, offset, offsetY, height, cup, time)
   if (!still.matches && !admin.open)
     flagFrame = requestAnimationFrame(refreshFlag)
 }
@@ -239,7 +142,7 @@ document.addEventListener('visibilitychange', () => refreshFlag())
 admin.addEventListener('close', () => refreshFlag())
 still.addEventListener('change', () => refreshFlag())
 
-function drawFlag(g, x, y, h, cup, time) {
+function drawFlag(g, x, y, h, cup, time, overhead = false) {
   const premium = config.premium === true
   const phase = still.matches ? 0 : time * 0.0038
   const k = Math.sin(phase),
@@ -258,20 +161,25 @@ function drawFlag(g, x, y, h, cup, time) {
   g.fillStyle = shade
   g.fill(new Path2D('M0 1L98 18Q125 17 144 25L110 24L78 16L0 -1Z'))
   g.restore()
-  oval(g, 0, 0, cup * 1.18, cup * 0.47, '#355318')
-  oval(g, 0, 0.35, cup * 1.07, cup * 0.385, '#f9f0cf')
-  oval(
-    g,
-    0,
-    -0.14,
-    cup,
-    cup * 0.34,
-    metallic(g, 0, -cup * 0.34, 0, cup * 0.68, [
-      '#090f13',
-      '#131c18',
-      '#6a6142',
-    ]),
-  )
+  if (overhead) {
+    oval(g, 0, 0, cup + 3, cup + 3, 'white')
+    oval(g, 0, 0, cup, cup, '#142c23')
+  } else {
+    oval(g, 0, 0, cup * 1.18, cup * 0.47, '#355318')
+    oval(g, 0, 0, cup * 1.07, cup * 0.385, '#f9f0cf')
+    oval(
+      g,
+      0,
+      0,
+      cup,
+      cup * 0.34,
+      metallic(g, 0, -cup * 0.34, 0, cup * 0.68, [
+        '#090f13',
+        '#131c18',
+        '#6a6142',
+      ]),
+    )
+  }
   g.scale(h / 100, h / 100)
   g.fillStyle = metallic(
     g,
@@ -283,9 +191,10 @@ function drawFlag(g, x, y, h, cup, time) {
       ? ['#514021', '#ffe6ad', '#fff7ce', '#ae7428']
       : ['#36404a', '#fff', '#f8fffd', '#797b73'],
   )
-  g.fillRect(-1.52, -100, 3.04, 101)
+  g.fillRect(-1.52, -100, 3.04, 100)
   g.fillStyle = premium ? '#122643' : '#262934'
-  for (let i = 0; i < 3; i++) g.fillRect(-1.5, -6 - 19 * i, 3, 9.5)
+  for (let i = 0; i < 3; i++)
+    g.fillRect(-1.5, -6 - 19 * i, 3, i === 0 ? 6 : 9.5)
   const end = 55 + 2 * v
   const cloth = new Path2D(
     'M1 -98C19 ' +
@@ -326,15 +235,6 @@ function drawFlag(g, x, y, h, cup, time) {
     '#fff7df29',
   ])
   g.fillRect(-4, -110, 68, 60)
-  if (premium) {
-    g.translate(0, 1.1 * v)
-    g.fillStyle = '#fff0a7'
-    g.fill(
-      new Path2D(
-        'M15 -88L22 -82 27 -89 31 -81 40 -85 36 -74 18 -76Z M18 -74L36 -72 36 -70 18 -72Z',
-      ),
-    )
-  }
   g.restore()
   g.strokeStyle = premium ? '#ffda7b' : '#961122ba'
   g.lineWidth = premium ? 1.25 : 0.6

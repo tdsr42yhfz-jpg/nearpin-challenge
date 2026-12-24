@@ -347,10 +347,6 @@ let grass = ctx.createPattern(grain, 'repeat')
 const turf = new Image()
 turf.onload = () => {
   grass = ctx.createPattern(turf, 'repeat')
-  if (W) {
-    plateKey = ''
-    layoutCourse()
-  }
 }
 turf.src = 'turf.webp'
 function paint() {
@@ -535,6 +531,11 @@ function spinRenderer(premium) {
   }
 }
 let movingBall, movingYearBall
+// The simulation measures metres from (0, 0). Both cameras project a ball
+// relative to the same point used to draw the flag, with no artwork offsets.
+function projectFromCup(x, y, point, s, tilt) {
+  return { x: x + point.x * s, y: y - point.y * s * tilt }
+}
 function flight({ p, length, rotation }, origin) {
   const g = ctx,
     c = config,
@@ -553,17 +554,23 @@ function flight({ p, length, rotation }, origin) {
   const s = scale * (0.015 + 0.068 * zoom),
     t = 0.27 + 0.35 * zoom
   const ground = Y - (Y - H * 0.61) * ease(a)
-  const ballX =
+  const cameraX =
     X +
     clamp(p.x * scale * 0.04, -W * 0.29, W * 0.29) * (1 - k) +
     clamp(p.x * s * 0.38, -W * 0.23, W * 0.23) * k
-  const bx = ballX - p.x * s,
+  const bx = cameraX - p.x * s,
     by =
       ground +
       p.y * s * t -
       clamp(p.y * s * t * 0.32, -H * 0.14, H * 0.14) * zoom
-  const x = origin.x + (bx - origin.x) * k
-  const y = origin.y + (by - origin.y) * k
+  const x = k === 1 ? bx : origin.x + (bx - origin.x) * k
+  const y = k === 1 ? by : origin.y + (by - origin.y) * k
+  // Retain the original tee view in flight. Once the tracking camera
+  // takes over, use the cup itself as the origin, also on the result map.
+  const { x: ballX, y: ballY } =
+    k === 1
+      ? projectFromCup(x, y, p, s, t)
+      : { x: cameraX, y: by - p.y * s * t }
   if (a > 0.45) {
     g.save()
     g.globalAlpha = ease(clamp((a - 0.45) / 0.31, 0, 1))
@@ -579,12 +586,11 @@ function flight({ p, length, rotation }, origin) {
     performance.now(),
   )
   const z =
-    by -
-    p.y * s * t -
+    ballY -
     H * (0.48 * Math.tanh((p.z * 5) / d) + 0.075 * Math.tanh(p.z) * zoom)
   const r =
     R * (0.245 + 0.755 * Math.exp(-a * 22)) * clamp(1 + p.z / 0.09, 0, 1)
-  oval(g, ballX, by - p.y * s * t, r * 0.93, r * 0.26, '#23330766')
+  oval(g, ballX, ballY, r * 0.93, r * 0.26, '#23330766')
   g.save()
   g.shadowColor = '#071b3288'
   g.shadowBlur = 5
@@ -1119,23 +1125,20 @@ function drawMap(r, hole) {
   map.height = Math.ceil(460 * Math.max(1, 1 / ratio))
   const g = map.getContext('2d'),
     s = 175 / Math.max(0.16, r.best.d)
-  g.translate(map.width / 2 - 320, map.height / 2 - 220)
+  const cx = map.width / 2,
+    cy = map.height / 2
+  field(g, config, cx, cy, s, 1, map.width, map.height)
+  const { x, y } = projectFromCup(cx, cy, r.best, s, 1)
   g.save()
-  g.resetTransform()
-  field(g, config, map.width / 2, map.height / 2, s, 1, map.width, map.height)
-  g.restore()
-  const x = 320 + s * r.best.x,
-    y = 220 - s * r.best.y
   g.strokeStyle = 'white'
   g.lineWidth = 3
   g.setLineDash([7, 5])
   g.beginPath()
   g.moveTo(x, y)
-  g.lineTo(320, 220)
+  g.lineTo(cx, cy)
   g.stroke()
-  oval(g, 320, 220, 19, 19, 'white')
-  oval(g, 320, 220, 16, 16, '#142c23')
-  drawFlag(g, 320, 220, 98, 11, 0)
+  g.restore()
+  drawFlag(g, cx, cy, 98, 16, 0, true)
   g.shadowColor = '#092b25'
   g.shadowOffsetX = 4
   g.shadowOffsetY = 6
