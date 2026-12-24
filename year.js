@@ -32,57 +32,13 @@ function metallic(g, x, y, w, h, stops) {
   )
   return gradient
 }
-function yearFlag(g, x, y, h, cup) {
-  g.save()
-  g.translate(x, y)
-  oval(g, 0, 0, cup, cup * 0.34, '#352b12')
-  g.scale(h / 100, h / 100)
-  g.fillStyle = '#26150961'
-  g.fill(new Path2D('M0 -1L97 9Q104 14 146 10Q131 15 96 11L0 1Z'))
-  g.fillStyle = metallic(g, -1.5, 0, 3, 0, [
-    '#f8d285',
-    '#fffbe5',
-    '#765025',
-    '#302115',
-  ])
-  g.fillRect(-1.5, -98, 3, 98)
-  g.fillStyle = '#391620'
-  for (let i = 1; i < 4; i++) g.fillRect(-1.3, -i * 16, 2.6, 7)
-  const fabric = new Path2D(
-    'M1 -97C22 -106 35 -82 61 -91L59 -63C34 -52 24 -77 1 -67Z',
-  )
-  g.fillStyle = metallic(g, 0, 0, 61, 0, [
-    '#820915',
-    '#e52a2b',
-    '#bb0816',
-    '#860713',
-    '#c11520',
-    '#ed3432',
-  ])
-  g.lineWidth = 1.2
-  g.strokeStyle = '#ffdc84'
-  g.fill(fabric)
-  g.stroke(fabric)
-  g.fillStyle = '#ffeaaf'
-  g.fill(
-    new Path2D(
-      'M18 -89L25 -83L29 -90L33 -81L41 -84L38 -74L20 -78Z M20 -77L38 -73L37 -71L21 -75Z',
-    ),
-  )
-  oval(
-    g,
-    0,
-    -100,
-    3,
-    3,
-    metallic(g, -2, -2, 4, 4, ['#fffdc6', '#ffd75b', '#7d4809']),
-  )
-  g.restore()
-}
 let yearSprite
 function festiveBall() {
   if (yearSprite) return yearSprite
-  yearSprite = ballSprite()
+  yearSprite = inkCanvas(sprite.width)
+  const surface = yearSprite.getContext('2d')
+  surface.drawImage(sprite, 0, 0)
+  surface.translate(240, 240)
   yearLighting(yearSprite)
   return yearSprite
 }
@@ -101,30 +57,6 @@ function yearLighting(ball) {
     '#ffffff00',
   ])
   g.fillRect(-240, -240, 480, 480)
-}
-function yearBall(x, y, r) {
-  const g = ctx
-  g.save()
-  g.translate(x, y)
-  g.scale(r, r)
-  g.save()
-  g.translate(0, 1.22)
-  g.rotate(0.08)
-  g.scale(1, 0.21)
-  const shadow = g.createRadialGradient(0.7, 0, 0.04, 0.7, 0, 2.05)
-  shadow.addColorStop(0, '#0c1503ed')
-  shadow.addColorStop(1, '#10180100')
-  oval(g, 0.7, 0, 2.05, 2.05, shadow)
-  g.restore()
-  g.fillStyle = metallic(g, -0.11, 0, 0.23, 0, [
-    '#fff3ab',
-    '#fac761',
-    '#836023',
-    '#412a0c',
-  ])
-  g.fill(new Path2D('M-.35 .91Q-.08 1 -.06 1.24H.06Q.08 1 .35 .91Z'))
-  g.drawImage(printedBall(), -1, -1, 2, 2)
-  g.restore()
 }
 function yearField(g, c, x, y, s, t, w, h) {
   g.save()

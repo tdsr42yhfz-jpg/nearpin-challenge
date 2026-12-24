@@ -41,32 +41,35 @@ function upgradePrizes(record) {
   const merged = !record.firstPrizeCup && mergeSpecialPrize(record.config)
   return renamed || merged
 }
-const openDB = indexedDB.open('nearpin-event', 1)
-openDB.onupgradeneeded = () => {
-  openDB.result.createObjectStore('data')
-  openDB.result.createObjectStore('logs', { keyPath: 'time' })
-}
-openDB.onerror = () => message('端末の保存機能を有効にしてください')
-openDB.onsuccess = () => {
-  db = openDB.result
-  const tx = db.transaction(['data', 'logs']),
-    a = tx.objectStore('data').get('current'),
-    b = tx.objectStore('logs').getAll()
-  tx.oncomplete = () => {
-    const upgraded = a.result && upgradePrizes(a.result)
-    if (a.result) {
-      config = { ...config, ...a.result.config }
-      rev = a.result.rev
-    }
-    logs = b.result
-    if (upgraded) {
-      commit(config).then(reset, (error) => {
-        reset()
-        message(error.message)
-      })
-    } else reset()
+document.addEventListener('DOMContentLoaded', () => {
+  const openDB = indexedDB.open('nearpin-event', 1)
+  openDB.onupgradeneeded = () => {
+    openDB.result.createObjectStore('data')
+    openDB.result.createObjectStore('logs', { keyPath: 'time' })
   }
-}
+  openDB.onerror = () => message('端末の保存機能を有効にしてください')
+  openDB.onsuccess = () => {
+    db = openDB.result
+    const tx = db.transaction(['data', 'logs']),
+      a = tx.objectStore('data').get('current'),
+      b = tx.objectStore('logs').getAll()
+    tx.oncomplete = () => {
+      const changedCourse = migrateCourses(a.result)
+      const upgraded = a.result && (upgradePrizes(a.result) || changedCourse)
+      if (a.result) {
+        config = { ...config, ...a.result.config }
+        rev = a.result.rev
+      }
+      logs = b.result
+      if (upgraded) {
+        commit(config).then(reset, (error) => {
+          reset()
+          message(error.message)
+        })
+      } else reset()
+    }
+  }
+})
 function commit(next, entry = null, replacement = null) {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(['data', 'logs'], 'readwrite'),
@@ -89,7 +92,13 @@ function commit(next, entry = null, replacement = null) {
         return
       }
       data.put(
-        { config: next, rev: rev + 1, rangeNames: true, firstPrizeCup: true },
+        {
+          config: next,
+          courseSet,
+          rev: rev + 1,
+          rangeNames: true,
+          firstPrizeCup: true,
+        },
         'current',
       )
       if (entry) history.add(entry)
@@ -121,12 +130,19 @@ function setOpening(open) {
     : 'スタート'
 }
 $('startYear').onclick = () => {
-  if (state !== 'ready' || admin.open || !game.classList.contains('opening')) return
+  if (state !== 'ready' || admin.open || !game.classList.contains('opening'))
+    return
   setOpening(false)
   resize()
 }
 $('backToStart').onclick = () => {
-  if (state !== 'ready' || admin.open || drag || game.classList.contains('opening')) return
+  if (
+    state !== 'ready' ||
+    admin.open ||
+    drag ||
+    game.classList.contains('opening')
+  )
+    return
   setOpening(true)
   resize()
 }
@@ -212,10 +228,6 @@ function presentStart() {
     '--ink',
     [
       '#034a3c',
-      '#04647a',
-      '#234123',
-      '#844524',
-      '#142057',
       '#8d2035',
       '#212247',
       '#982020',
@@ -232,19 +244,10 @@ function presentStart() {
     state = 'empty'
     $('hint').hidden = $('shoot').hidden = true
   }
-  back.onload = paint
-  back.onerror = premium
-    ? () => {
-        back.onerror = null
-        back.src = '3.webp'
-      }
-    : null
-  back.src = premium
-    ? c.sand
-      ? 'year.webp'
-      : 'year-plain.webp'
-    : c.background || c.theme + '.webp'
   resize()
+}
+function drawingRatio() {
+  return Math.min(2, devicePixelRatio, Math.sqrt(3500000 / (W * H)))
 }
 function resize() {
   const width = canvas.clientWidth
@@ -258,12 +261,17 @@ function resize() {
   Y = H * 0.776
   R = Math.min(H * 0.065, W * 0.109)
   // The result map has its own ResizeObserver. Keep the covered course still.
-  if (config.premium === true && !$('result').hidden) return
-  const dpr = Math.min(2, devicePixelRatio)
+  if (!$('result').hidden) return
+  const dpr = drawingRatio()
   courseRatio = dpr
-  canvas.width = W * dpr
-  canvas.height = H * dpr
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+  const pixelsX = Math.round(W * dpr)
+  const pixelsY = Math.round(H * dpr)
+  if (canvas.width !== pixelsX || canvas.height !== pixelsY) {
+    canvas.width = pixelsX
+    canvas.height = pixelsY
+  }
+  ctx.setTransform(pixelsX / W, 0, 0, pixelsY / H, 0, 0)
+  layoutCourse()
   game.classList.remove('sideTitle')
   const title = document.querySelector('h1')
   title.style.fontSize = ''
@@ -283,7 +291,7 @@ function syncCourse() {
   if (
     W !== canvas.clientWidth ||
     H !== canvas.clientHeight ||
-    courseRatio !== Math.min(2, devicePixelRatio)
+    courseRatio !== drawingRatio()
   )
     resize()
 }
@@ -328,29 +336,7 @@ function ballSprite(dimpled = true) {
   }
   return s
 }
-const sprite = ballSprite()
-function flag(x, y, h, cup) {
-  if (config.premium === true) return yearFlag(ctx, x, y, h, cup)
-  const g = ctx
-  g.save()
-  g.translate(x, y)
-  oval(g, 0, 0, cup, cup * 0.34, '#242815')
-  g.scale(h / 100, h / 100)
-  g.fillStyle = '#18350944'
-  g.fill(new Path2D('M0 1L95 8L92 6L0 -1'))
-  g.fillStyle = '#333'
-  g.fillRect(-1.7, -99, 3.4, 99)
-  g.fillStyle = 'white'
-  g.fillRect(-1, -99, 2.1, 70)
-  let f = g.createLinearGradient(0, 0, 52, 0)
-  ;['#bd001a', '#ff3132', '#d50815', '#ff3826'].forEach((s, i) =>
-    f.addColorStop(i / 3, s),
-  )
-  g.fillStyle = f
-  g.fill(new Path2D('M0 -99C19 -110 32 -88 59 -89C37 -83 27 -65 0 -70Z'))
-  oval(g, 0, -100, 2.4, 2.4, '#ffd476')
-  g.restore()
-}
+let sprite = ballSprite()
 const grain = document.createElement('canvas')
 grain.width = grain.height = 180
 const brush = grain.getContext('2d')
@@ -358,69 +344,32 @@ for (let i = 0; i < 15000; i++)
   (brush.fillStyle = i % 2 ? '#fff2' : '#13260327'),
     brush.fillRect(Math.random() * 180, Math.random() * 180, 1, 2)
 let grass = ctx.createPattern(grain, 'repeat')
-const turf = new Image(),
-  plain = new Image()
+const turf = new Image()
 turf.onload = () => {
   grass = ctx.createPattern(turf, 'repeat')
+  if (W) {
+    plateKey = ''
+    layoutCourse()
+  }
 }
 turf.src = 'turf.webp'
-plain.src = '12.webp'
 function paint() {
-  if (!W || (config.premium === true && !$('result').hidden)) return
+  if (!W || !scene || !$('result').hidden) return
   const c = config,
-    g = ctx,
-    premium = c.premium === true,
-    opening = game.classList.contains('opening'),
-    w = Math.max(W, H * (premium ? Math.min(1.28, W / H + 0.38) : 0.94)),
-    h = H
-  // The sunset and floodlit images share the standard course's cup centre.
-  // Draw the pin, cup and guide in the same image space as the tee camera.
-  const standardGreen = !c.background && (c.theme === 3 || c.theme === 4)
-  const pin = premium
-    ? H * 0.522
-    : H *
-      [
-        0.492, 0.54, 0.54, 0.54, 0.54, 0.512, 0.512, 0.512, 0.512, 0.54, 0.54,
-        0.54,
-      ][standardGreen ? 0 : c.theme]
-  g.fillStyle = '#459343'
-  g.fillRect(0, 0, W, H)
-  if (back.complete && back.naturalWidth) g.drawImage(back, X - w / 2, 0, w, h)
-  if (!premium && !c.background && !c.sand && plain.naturalWidth) {
-    // Replace the bunker strip with a matching, bunker-free fairway.
-    g.save()
-    const offset = pin - H * 0.536
-    for (const sign of [-1, 1]) {
-      g.beginPath()
-      g.ellipse(
-        X + sign * w * 0.218,
-        pin + H * 0.018,
-        w * 0.105,
-        H * 0.048,
-        0,
-        0,
-        Math.PI * 2,
-      )
-      g.clip()
-      g.drawImage(plain, X - w / 2, offset, w, h)
-      g.restore()
-      g.save()
-    }
-    g.restore()
-  }
+    g = ctx
+  g.clearRect(0, 0, W, H)
   if (state === 'empty') return
-  if (active) {
-    flight(active, pin)
-    return
-  }
-  flag(X, pin, (premium ? 0.141 : 0.128) * H, Math.max(6, H * 0.009))
-  if (opening) return yearBall(X, H * 0.709, Math.min(R * 1.24, H * 0.077))
+  if (active) return flight(active, scene)
+  const { x, y: pin, teeY, radius } = scene
+  if (game.classList.contains('opening')) return teeBall(X, teeY, radius)
   if (c.mode === 1 && c.guide) {
-    for (let i = 1; i <= 9; i++)
+    const room = Y - R - pin - (c.tutorial ? H * 0.033 + scale * 0.066 : 0)
+    const dots = clamp(Math.floor(room / 12) - 1, 0, 9)
+    for (let i = 1; i <= dots; i++)
       oval(
         g,
-        X,
-        pin + i * (Y - R - pin) * 0.074,
+        x + ((X - x) * i) / (dots + 1),
+        pin + (i * room) / (dots + 1),
         1 + (1.6 * i) / 9,
         1 + (1.6 * i) / 9,
         '#ffffffbd',
@@ -459,26 +408,7 @@ function paint() {
     g.stroke(new Path2D('M0 0V-' + n + 'm-15 16l15 -16 15 16'))
     g.restore()
   }
-  if (premium) return yearBall(X, Y, R)
-  g.save()
-  g.translate(X, Y)
-  g.scale(R, R)
-  const shadow = g.createRadialGradient(0.45, 0, 0, 0.45, 0, 1.62)
-  shadow.addColorStop(0, '#0e2104c9')
-  shadow.addColorStop(1, '#10260000')
-  g.save()
-  g.translate(0, 1.25)
-  g.scale(1, 0.23)
-  oval(g, 0.45, 0, 1.62, 1.62, shadow)
-  g.restore()
-  let tee = g.createLinearGradient(-0.12, 0, 0.12, 0)
-  tee.addColorStop(0, '#ff6446')
-  tee.addColorStop(0.5, '#e62712')
-  tee.addColorStop(1, '#83150c')
-  g.fillStyle = tee
-  g.fill(new Path2D('M-.32 .92Q-.08 1 -.07 1.26H.07Q.08 1 .32 .92Z'))
-  g.drawImage(printedBall(), -1, -1, 2, 2)
-  g.restore()
+  teeBall(X, Y, R)
 }
 function field(g, c, x, y, s, t, w, h) {
   if (c.premium === true) return yearField(g, c, x, y, s, t, w, h)
@@ -605,7 +535,7 @@ function spinRenderer(premium) {
   }
 }
 let movingBall, movingYearBall
-function flight({ p, length, rotation }, pin) {
+function flight({ p, length, rotation }, origin) {
   const g = ctx,
     c = config,
     d = c.yards * 0.9144
@@ -632,19 +562,21 @@ function flight({ p, length, rotation }, pin) {
       ground +
       p.y * s * t -
       clamp(p.y * s * t * 0.32, -H * 0.14, H * 0.14) * zoom
+  const x = origin.x + (bx - origin.x) * k
+  const y = origin.y + (by - origin.y) * k
   if (a > 0.45) {
     g.save()
     g.globalAlpha = ease(clamp((a - 0.45) / 0.31, 0, 1))
-    field(g, c, bx, by, s, t, W, H)
+    field(g, c, x, y, s, t, W, H)
     g.restore()
   }
-  const x = X + (bx - X) * k,
-    y = pin + (by - pin) * k
-  flag(
+  drawFlag(
+    g,
     x,
     y,
-    H * ((c.premium === true ? 0.141 : 0.128) + 0.19 * zoom),
-    Math.max(6, s * 0.065),
+    origin.height + H * 0.19 * zoom,
+    origin.cup * (1 - zoom) + Math.max(6, s * 0.065) * zoom,
+    performance.now(),
   )
   const z =
     by -
@@ -1089,7 +1021,8 @@ $('shoot').onclick = () => {
   launch({ power: 1, angle: 0 })
 }
 function launch(input) {
-  if (state !== 'ready' || admin.open || game.classList.contains('opening')) return
+  if (state !== 'ready' || admin.open || game.classList.contains('opening'))
+    return
   // Stock alone decides whether the event has ended. Never draw a prize
   // assigned zero weight, even when it is the only one still available.
   if (
@@ -1101,6 +1034,7 @@ function launch(input) {
   }
   stopPrizePages()
   state = 'flying'
+  refreshFlag()
   $('backToStart').disabled = true
   $('intro').hidden = true
   message('')
@@ -1201,11 +1135,7 @@ function drawMap(r, hole) {
   g.stroke()
   oval(g, 320, 220, 19, 19, 'white')
   oval(g, 320, 220, 16, 16, '#142c23')
-  if (config.premium === true) yearFlag(g, 320, 220, 104, 11)
-  else {
-    g.fillStyle = '#eb2431'
-    g.fill(new Path2D('M320 216V143L374 163L320 180'))
-  }
+  drawFlag(g, 320, 220, 98, 11, 0)
   g.shadowColor = '#092b25'
   g.shadowOffsetX = 4
   g.shadowOffsetY = 6

@@ -2,6 +2,8 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const {
   defaults,
+  themes,
+  migrateCourses,
   simulate,
   aim,
   plan,
@@ -14,8 +16,23 @@ const {
   usesLottery,
 } = Function(
   fs.readFileSync(__dirname + '/engine.js', 'utf8') +
-    ';return {defaults,simulate,aim,plan,settle,rank,draw,available,stockBalance,mergeSpecialPrize,usesLottery}',
+    ';return {defaults,themes,migrateCourses,simulate,aim,plan,settle,rank,draw,available,stockBalance,mergeSpecialPrize,usesLottery}',
 )()
+assert.equal(themes.length, 8)
+for (const [theme, expected] of [
+  0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7,
+].entries()) {
+  const record = {
+    config: { ...structuredClone(defaults), theme },
+    logs: [{ time: 42 }],
+  }
+  const old = structuredClone(record)
+  assert(migrateCourses(record))
+  assert.deepEqual(record.config, { ...old.config, theme: expected })
+  assert.deepEqual(record.logs, old.logs)
+  assert(!migrateCourses(record))
+  assert.equal(record.config.theme, expected)
+}
 const skill = { ...defaults, mode: 0 }
 for (const width of [375, 390, 768, 1024]) {
   const flick = (dx, v, c = skill) =>

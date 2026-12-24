@@ -159,7 +159,7 @@ function valid(c, restoring = false) {
 }
 const limits = [
   ['mode', 0, 2],
-  ['theme', 0, 11],
+  ['theme', 0, themes.length - 1],
   ['yards', 10, 250],
   ['count', 1, 999],
   ['sensitivity', 10, 300],
@@ -1609,6 +1609,7 @@ function backup() {
   download(
     JSON.stringify({
       version: 1,
+      courseSet,
       rangeNames: true,
       firstPrizeCup: true,
       config,
@@ -1637,6 +1638,7 @@ async function restore(input) {
   }
   try {
     const data = JSON.parse(await input.files[0].text())
+    migrateCourses(data)
     if (
       data.version !== 1 ||
       valid(data.config, true) ||

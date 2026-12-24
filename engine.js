@@ -2,10 +2,6 @@
 const modes = ['実力', 'アシスト', '抽選']
 const themes = [
   'スタンダード',
-  'リゾートゴルフ',
-  '森林コース',
-  '夕暮れのゴルフ場',
-  'ナイターゴルフ',
   'クリスマス',
   '年末',
   'お正月',
@@ -14,6 +10,17 @@ const themes = [
   '紅葉・秋',
   'ハロウィン',
 ]
+// The new eight-course order starts at zero. The catalogue marker lives
+// alongside the data, including in backups, so a second load is idempotent.
+const courseSet = 2
+function migrateCourses(record) {
+  if (!record?.config || record.courseSet === courseSet) return false
+  const old = record.config.theme
+  if (!Number.isInteger(old) || old < 0 || old > 11) return false
+  record.config.theme = Math.max(0, old - 4)
+  record.courseSet = courseSet
+  return true
+}
 const colors = {
   金: '#daaa38',
   銀: '#98abb9',

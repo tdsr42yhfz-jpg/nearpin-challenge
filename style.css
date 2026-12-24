@@ -31,6 +31,12 @@ canvas,
   height: 100%;
   overflow: hidden;
 }
+#scenery, #pinLayer {
+  pointer-events: none;
+}
+#pinLayer {
+  inset: auto;
+}
 main {
   color: white;
   touch-action: none;
@@ -1028,30 +1034,30 @@ header .crest,
     #c18b3d 76%,
     #ffdc8b 96%
   );
-  --pine: linear-gradient(155deg, #10392ffd, #041b16f7 80%);
-  --rim: inset 0 0 0 3px #06211a, inset 0 0 0 4px #d2ae647a, 0 5px 16px #0006;
-  background: #041c16;
+  --pine: linear-gradient(155deg, #102752f7, #050f27f5 80%);
+  --rim: inset 0 0 0 3px #08152f, inset 0 0 0 4px #d2ae647a, 0 5px 16px #0006;
+  background: #04112d;
 }
 .premium #intro {
   background: linear-gradient(
-    #021a19cc,
+    #020e27a8,
     transparent 27%,
     transparent 75%,
-    #03150df2
+    #020b21e3
   );
 }
 .premium.opening #intro {
   background:
     linear-gradient(
-      #011713f5 0%,
-      #041c1bd9 11%,
-      #061b1a83 22%,
+      #040c25aa 0%,
+      #06163870 11%,
+      #06173e47 22%,
       transparent 34%,
       transparent 68%,
-      #02181040 77%,
-      #02150ff7 100%
+      #04153d2b 77%,
+      #020b25ef 100%
     ),
-    radial-gradient(ellipse 75% 72%, transparent 53%, #000b0977);
+    radial-gradient(ellipse 75% 72%, transparent 53%, #040c2350);
 }
 .opening #intro:before,
 .opening #intro:after {
@@ -1166,7 +1172,7 @@ header .crest,
   border-radius: 6px;
   padding: 0.2em 0.85em;
   color: #fff9e1;
-  background: #031d18cc;
+  background: #030f29cc;
   font-family: sans-serif;
 }
 .premium :is(#gear, #backToStart),
@@ -1269,13 +1275,13 @@ header .crest,
 }
 .premium #result {
   backdrop-filter: none;
-  background: radial-gradient(ellipse at center, #645022, #031c16 73%, #020f0c);
+  background: radial-gradient(ellipse at center, #645022, #07173b 73%, #020a21);
   padding: 2vh 2vw;
 }
 .premium #result article {
   width: min(88vw, 60vh, 660px);
   background:
-    radial-gradient(ellipse at 50% 46%, #25463455, transparent 62%), var(--pine);
+    radial-gradient(ellipse at 50% 46%, #23397666, transparent 62%), var(--pine);
   color: #fff7e1;
   border: 2px solid #eac177;
   box-shadow:
@@ -1356,7 +1362,7 @@ header .crest,
   color: #f9e8c4;
 }
 .premium #again {
-  background: #020f0b80;
+  background: #020a2480;
   color: #ffe39d;
   border-top: 1px solid #eec88088;
   padding: 0.8em;
@@ -1499,7 +1505,7 @@ header .crest,
 }
 
 .premium #result.grand {
-  background: radial-gradient(ellipse at center, #977130, #0d2b20 67%, #020f0c);
+  background: radial-gradient(ellipse at center, #977130, #0c2048 67%, #030d23);
 }
 .premium #result.grand.reveal:before {
   position: absolute;
@@ -1716,7 +1722,7 @@ header .crest,
   white-space: nowrap;
 }
 .premium #prizeList {
-  background: linear-gradient(135deg, #0a3028ee, #031915e3);
+  background: linear-gradient(135deg, #0e2651ec, #041029e8);
   border-color: #e8c382;
   box-shadow: var(--rim);
 }
@@ -2269,7 +2275,7 @@ header:has(#clubName:not([hidden])) {
   background: #074d3f;
   color: #fff3bf;
 }
-@media (max-aspect-ratio: 4/5) {
+@media (max-aspect-ratio: 3/5) {
   .opening:not(.premium) header {
     top: max(9%, calc(env(safe-area-inset-top) + 3vh));
   }

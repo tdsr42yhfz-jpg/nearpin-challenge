@@ -1,5 +1,5 @@
 const prefix = 'nearpin-' + self.registration.scope + '-',
-  version = prefix + '17'
+  version = prefix + '18'
 const files = [
   './',
   'index.html',
@@ -8,8 +8,9 @@ const files = [
   'prizes.js',
   'ball.js',
   'year.js',
-  'year.webp',
-  'year-plain.webp',
+  'course.js',
+  'ball.webp',
+  'tee.webp',
   'standard-thumb.webp',
   'year-thumb.webp',
   'admin.js',
@@ -19,7 +20,17 @@ const files = [
   'icon.png',
   'small.png',
   'turf.webp',
-  ...Array.from({ length: 13 }, (_, i) => i + '.webp'),
+  ...[
+    'standard',
+    'christmas',
+    'december',
+    'newyear',
+    'sakura',
+    'summer',
+    'autumn',
+    'halloween',
+    'fireworks',
+  ].flatMap((name) => [name + '-wide.webp', name + '-tall.webp']),
 ]
 self.oninstall = (e) =>
   e.waitUntil(
