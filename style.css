@@ -2279,13 +2279,40 @@ header:has(#clubName:not([hidden])) {
     inset 0 0 0 1px #fff6,
     0 0.08em 0.14em #0003;
 }
-.bronzeSample {
+.metalSample {
   width: 2.4em;
   height: 1.4em;
   border-radius: 0.32em;
-  border: 1px solid #985129;
+  border: 1px solid #0004;
 }
-.bronzeSample,
+.metalSample.gold,
+.awardList tbody b.gold {
+  background-image: linear-gradient(
+    125deg,
+    #ba801e,
+    #f5c450 25%,
+    #fff2b7 43%,
+    #e9b542 61%,
+    #d49520 80%,
+    #ffe69c
+  );
+}
+.metalSample.silver,
+.awardList tbody b.silver {
+  background-image: linear-gradient(
+    125deg,
+    #8a98aa,
+    #ccd6e1 25%,
+    #fafcff 43%,
+    #b6c2d1 61%,
+    #9baabc 80%,
+    #e3ebf5
+  );
+}
+.metalSample.bronze {
+  border-color: #985129;
+}
+.metalSample.bronze,
 .awardList tbody b.bronze {
   background-image: linear-gradient(
     125deg,

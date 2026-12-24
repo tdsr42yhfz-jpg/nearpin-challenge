@@ -942,8 +942,10 @@ function gradeEditor(g, i) {
       : '') +
     btn('抽選確率　' + g.weight + '%　›', 'openOdds(' + i + ')', 'editOdds') +
     '<label>カラー' +
-    (g.color === '銅'
-      ? '<span class="bronze bronzeSample" aria-hidden="true"></span>'
+    (gradeMetals[g.color]
+      ? '<span class="metalSample ' +
+        gradeMetals[g.color].style +
+        '" aria-hidden="true"></span>'
       : '') +
     '<select onchange="draft.grades[' +
     i +
@@ -956,7 +958,7 @@ function gradeEditor(g, i) {
           '" ' +
           (v === g.color ? 'selected' : '') +
           '>' +
-          (v === '銅' ? '銅（ブロンズ）' : v) +
+          (gradeMetals[v]?.label ?? v) +
           '</option>',
       )
       .join('') +

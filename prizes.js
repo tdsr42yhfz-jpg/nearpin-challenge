@@ -11,6 +11,13 @@ function prizeDistance(grades, index) {
   return meters + 'm' + (max === null ? '超' : '以内')
 }
 
+// Use the existing colour keys so saved grades and backups retain their finish.
+const gradeMetals = {
+  金: { style: 'gold', label: '金（ゴールド）' },
+  銀: { style: 'silver', label: '銀（シルバー）' },
+  銅: { style: 'bronze', label: '銅（ブロンズ）' },
+}
+
 // The public list only receives display fields. Distances use the original
 // grade index, even when the administrator reorders the displayed rows.
 function startPrizeRow({ name, color, item, balls }, distance) {
@@ -20,7 +27,7 @@ function startPrizeRow({ name, color, item, balls }, distance) {
   const badge = document.createElement('b')
   badge.textContent = name
   badge.style.backgroundColor = colors[color]
-  if (color === '銅') badge.className = 'bronze'
+  if (gradeMetals[color]) badge.className = gradeMetals[color].style
   if (['金', '銀', '銅', '黄', '白'].includes(color))
     badge.style.color = '#172119'
   grade.append(badge)
