@@ -31,6 +31,7 @@ const colors = {
   紫: '#8449bc',
   白: '#ffffff',
   黒: '#222222',
+  銅: '#cd895a',
 }
 const defaults = {
   title: 'ニアピンチャレンジ',

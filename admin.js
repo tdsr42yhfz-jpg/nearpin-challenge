@@ -86,6 +86,15 @@ function valid(c, restoring = false) {
   for (const k of Object.keys(defaults))
     if (typeof c[k] !== typeof defaults[k]) return '設定形式を確認してください'
   if (!c.title.trim()) return 'イベント名を入力してください'
+  // Optional fields keep earlier device settings and backup files valid.
+  if (
+    ('startListVisible' in c && typeof c.startListVisible !== 'boolean') ||
+    ['startPortrait', 'startLandscape'].some(
+      (key) =>
+        key in c && (!Number.isInteger(c[key]) || c[key] < 50 || c[key] > 150),
+    )
+  )
+    return '一覧の表示サイズは50〜150%にしてください'
   if ('pinEnabled' in c && typeof c.pinEnabled !== 'boolean')
     return 'PINコード認証の設定を確認してください'
   if (
@@ -274,6 +283,7 @@ function layoutSettings() {
   style.setProperty('--dialog-width', style.width)
   style.setProperty('--dialog-height', style.height)
   if ($('clubPreview')) fitClubName($('clubPreview'))
+  if ($('listPreview')) previewStartList()
   const scroller = cal.open ? cal : h < 285 || $('login') ? admin : $('body')
   if (!scroller || resetDialog.open) return
   const focus = document.activeElement
@@ -407,6 +417,7 @@ function login(migrate = false) {
 }
 function enter() {
   draft = structuredClone(config)
+  previewWide = W > H
   editor = -1
   stockKey = ''
   originalRows = draft.grades.slice()
@@ -445,9 +456,11 @@ function render(keep = false) {
       ? '<button id="openOdds" onclick="openOdds()"><span>抽選確率を設定</span><b id="sum"></b></button>'
       : '') +
     '</div><button class="primary" id="save" onclick="save()">設定を保存</button></footer></div>'
+  clearInterval(listPreviewTimer)
   if (tab === 1) {
     refreshBallPreview()
     previewClub()
+    previewStartList()
   }
   if (tab === 2) report()
   if (stockSaving) $('panel').inert = true
@@ -584,11 +597,16 @@ function previewClub() {
   fitClubName(preview)
   if (!config.premium) showClubName(draft)
 }
-admin.addEventListener('close', () => showClubName(config))
+admin.addEventListener('close', () => {
+  clearInterval(listPreviewTimer)
+  showClubName(config)
+  if (game.classList.contains('opening')) updatePrizeList()
+})
 function eventForm() {
   const f = fieldInput
   return (
     themeSelector(draft.premium === true) +
+    startListSettings() +
     ballSettings() +
     '<h3>イベント情報</h3>' +
     f('title', 'イベント名', 0, 24) +
@@ -923,16 +941,22 @@ function gradeEditor(g, i) {
       ? fieldInput('max', '距離（m 以内）', 0.05, 100, 0.01, i)
       : '') +
     btn('抽選確率　' + g.weight + '%　›', 'openOdds(' + i + ')', 'editOdds') +
-    '<label>カラー<select onchange="draft.grades[' +
+    '<label>カラー' +
+    (g.color === '銅'
+      ? '<span class="bronze bronzeSample" aria-hidden="true"></span>'
+      : '') +
+    '<select onchange="draft.grades[' +
     i +
     '].color=this.value;render(true)">' +
     Object.keys(colors)
       .map(
         (v) =>
-          '<option ' +
+          '<option value="' +
+          v +
+          '" ' +
           (v === g.color ? 'selected' : '') +
           '>' +
-          v +
+          (v === '銅' ? '銅（ブロンズ）' : v) +
           '</option>',
       )
       .join('') +
@@ -1670,4 +1694,76 @@ function clearHistory() {
   const c = structuredClone(config)
   c.grades.forEach((g) => (g.won = 0))
   replaceData(c, [])
+}
+
+let previewWide = false,
+  listPreviewTimer
+function startListSettings() {
+  const slider = (key, title) =>
+    `<label class="listScale" for="${key}">${title}
+      <input type="range" min="50" max="150" step="1" id="${key}" value="${draft[key] ?? 100}"
+        oninput="draft[this.id]=this.valueAsNumber;previewStartList(this.id);validate()"
+        onfocus="previewStartList(this.id)" onpointerdown="previewStartList(this.id)">
+      <output for="${key}"></output></label>`
+  return `<h3>スタート画面の景品一覧</h3>
+    <label class="listSwitch">一覧を表示
+      <input type="checkbox" id="startListVisible" ${draft.startListVisible !== false ? 'checked' : ''}
+        onchange="draft.startListVisible=this.checked;previewStartList();validate()">
+    </label>
+    <div id="listSettings">
+      <div class="listControls">
+        ${slider('startPortrait', '縦画面')}
+        ${slider('startLandscape', '横画面')}
+        <button type="button" onclick="resetListSizes()">標準サイズに戻す</button>
+        <small>画面に収まる範囲で拡大します。</small>
+      </div>
+      <div><div id="listPreviewTitle"></div>
+        <div id="listPreview"><div id="previewPrizes" class="awardList"></div></div>
+      </div>
+    </div>`
+}
+function resetListSizes() {
+  for (const key of ['startPortrait', 'startLandscape']) {
+    draft[key] = 100
+    $(key).value = '100'
+  }
+  previewStartList()
+  validate()
+}
+function previewStartList(key) {
+  const preview = $('listPreview')
+  if (!preview || !admin.open) return
+  clearInterval(listPreviewTimer)
+  if (key) previewWide = key === 'startLandscape'
+  $('listSettings').hidden = draft.startListVisible === false
+  if ($('listSettings').hidden) return
+  for (const field of ['startPortrait', 'startLandscape']) {
+    const control = $(field)
+    control.nextElementSibling.textContent = control.value + '%'
+    control.parentElement.classList.toggle(
+      'activeSize',
+      (field === 'startLandscape') === previewWide,
+    )
+  }
+  $('listPreviewTitle').textContent =
+    (previewWide ? '横画面' : '縦画面') + 'プレビュー'
+  const art = courseArt[draft.premium ? 8 : draft.theme]
+  const src =
+    (!draft.premium && draft.background) ||
+    fileURL(art[0] + (previewWide ? '-wide' : '-tall'))
+  preview.style.backgroundImage = 'url("' + src + '")'
+  const list = $('previewPrizes')
+  const w = previewWide ? Math.max(W, H) : Math.min(W, H)
+  const h = previewWide ? Math.min(W, H) : Math.max(W, H)
+  const room =
+    previewWide === W > H && state === 'ready' ? startListArea().room : h * 0.55
+  list.style.transform = 'translate(-50%,-50%)'
+  const turn = fillStartList(list, draft, previewWide, w * 0.935, room)
+  if (turn)
+    listPreviewTimer = setInterval(() => {
+      if (!list.isConnected || !admin.open) clearInterval(listPreviewTimer)
+      else if (!document.hidden) turn()
+    }, 5000)
+  const ratio = Math.min(preview.clientWidth / w, preview.clientHeight / room)
+  list.style.transform = 'translate(-50%,-50%) scale(' + ratio + ')'
 }

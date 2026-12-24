@@ -280,8 +280,8 @@ function resize() {
       (parseFloat(getComputedStyle(title).fontSize) * W * 0.93) /
         title.scrollWidth +
       'px'
-  updatePrizeList()
   fitClubName($('clubName'))
+  updatePrizeList()
   paint()
 }
 let courseRatio
@@ -357,7 +357,10 @@ function paint() {
   if (state === 'empty') return
   if (active) return flight(active, scene)
   const { x, y: pin, teeY, radius } = scene
-  if (game.classList.contains('opening')) return teeBall(X, teeY, radius)
+  if (game.classList.contains('opening')) {
+    if ($('startPrizes').hidden) teeBall(X, teeY, radius)
+    return
+  }
   if (c.mode === 1 && c.guide) {
     const room = Y - R - pin - (c.tutorial ? H * 0.033 + scale * 0.066 : 0)
     const dots = clamp(Math.floor(room / 12) - 1, 0, 9)

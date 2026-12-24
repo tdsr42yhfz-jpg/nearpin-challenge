@@ -2269,3 +2269,262 @@ header:has(#clubName:not([hidden])) {
     font-size: max(12px, 3vh);
   }
 }
+
+/* The start list and its in-settings preview share a single design. */
+.awardList {
+  --panel: linear-gradient(145deg, #064837fa, #01392efb 50%, #022a24fb);
+  --rule: #ffe6ad4a;
+  --champagne: #ffe39b;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  padding: 0.18em;
+  border: 0.075em solid #fff0be;
+  border-radius: 0.85em;
+  color: #fffef9;
+  background: linear-gradient(
+    115deg,
+    #a06b27,
+    #ffeeb9 24%,
+    #ce9b46 55%,
+    #ffebaa 80%,
+    #bd8f46
+  );
+  box-shadow:
+    0 0.35em 1.05em #001b2180,
+    0 0.065em 0.12em #2b1b02;
+  font-family: 'Hiragino Kaku Gothic ProN', 'Noto Sans CJK JP', sans-serif;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+}
+.nightList {
+  --panel: linear-gradient(145deg, #142f58, #0a1e40 55%, #06132f);
+}
+.awardList table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+  background: var(--panel);
+  border-radius: 0.64em;
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px #57360066;
+}
+.awardList col:first-child {
+  width: 18%;
+}
+.awardList col:nth-child(2) {
+  width: 33%;
+}
+.awardList th,
+.awardList td {
+  padding: 0 0.16em;
+  text-align: center;
+  overflow-wrap: anywhere;
+  vertical-align: middle;
+}
+.awardList thead {
+  background: linear-gradient(#fff1bf, #f1d18a);
+  color: #113c30;
+}
+.nightList thead {
+  color: #102749;
+}
+.awardList thead th {
+  height: 2.1em;
+  font-size: 0.85em;
+  letter-spacing: 0.18em;
+  text-indent: 0.18em;
+  font-weight: 800;
+}
+.awardList tbody tr {
+  height: 2.34em;
+}
+.awardList tbody tr + tr > * {
+  border-top: 1px solid var(--rule);
+}
+.awardList tbody tr:nth-child(even) {
+  background: #ffffff08;
+}
+.awardList tbody b {
+  display: inline-block;
+  font-weight: 850;
+  min-width: 85%;
+  max-width: 100%;
+  padding: 0.16em 0.18em;
+  margin: 0.15em 0;
+  border-radius: 0.38em;
+  color: white;
+  background-image: linear-gradient(
+    130deg,
+    #fff3,
+    transparent 39%,
+    #ffffff12 70%,
+    #0001
+  );
+  box-shadow:
+    inset 0 0 0 1px #fff6,
+    0 0.08em 0.14em #0003;
+}
+.bronzeSample {
+  width: 2.4em;
+  height: 1.4em;
+  border-radius: 0.32em;
+  border: 1px solid #985129;
+}
+.bronzeSample,
+.awardList tbody b.bronze,
+#prizeList b.bronze {
+  background-image: linear-gradient(
+    125deg,
+    #aa5e36,
+    #e7a578 25%,
+    #ffd4aa 43%,
+    #d79867 61%,
+    #c67b48 80%,
+    #ffcb9e
+  );
+  color: #291204;
+}
+.awardList td:nth-child(2) {
+  font-size: 0.96em;
+  letter-spacing: -0.035em;
+  line-break: strict;
+}
+.awardList td:last-child {
+  padding: 0.13em 0.65em 0.13em 0.25em;
+}
+.awardList td div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.15em;
+}
+.awardList td span {
+  font-size: 1.09em;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+}
+.awardList td strong {
+  font:
+    800 1.62em/1.06 Arial,
+    sans-serif;
+  flex-shrink: 0;
+  max-width: 57%;
+  letter-spacing: -0.025em;
+  color: var(--champagne);
+}
+.awardList td small {
+  font:
+    0.72em/1.1 'Hiragino Kaku Gothic ProN',
+    'Noto Sans CJK JP',
+    sans-serif;
+  font-weight: 800;
+  margin-left: 0.08em;
+}
+.awardList td div > :only-child {
+  margin-inline: auto;
+  max-width: 100%;
+}
+.awardList.stacked col:first-child {
+  width: 20%;
+}
+.awardList.stacked col:nth-child(2) {
+  width: 39%;
+}
+.awardList.stacked tbody tr {
+  height: 4.04em;
+}
+.awardList.stacked td:last-child {
+  padding: 0.16em 0.2em;
+}
+.awardList.stacked td div {
+  flex-direction: column;
+  gap: 0.06em;
+}
+.awardList.stacked td span {
+  font-size: 1.055em;
+}
+.awardList.stacked td strong {
+  font-size: 1.88em;
+  max-width: 100%;
+}
+#listSettings {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.18fr);
+  gap: 14px;
+  align-items: center;
+  margin: 6px 0 14px;
+}
+#listSettings .listScale {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 3.15em;
+  font-weight: 650;
+  gap: 8px;
+  padding: 4px 0;
+}
+.listScale input {
+  width: 100%;
+  padding: 0;
+  accent-color: var(--green);
+  margin: 0;
+  touch-action: pan-y;
+}
+.listScale output {
+  font-weight: 750;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.activeSize output {
+  color: #086a4d;
+}
+.listControls button {
+  width: 100%;
+  margin-top: 9px;
+  font-size: 15px;
+  font-weight: 650;
+}
+.listControls small {
+  display: block;
+  margin-top: 4px;
+  color: #425f54;
+}
+#listPreviewTitle {
+  font-size: 14px;
+  font-weight: bold;
+  margin: 0 0 4px;
+}
+#listPreview {
+  height: clamp(142px, 23vh, 215px);
+  position: relative;
+  overflow: hidden;
+  background: #0b543c center center/cover;
+  border-radius: 10px;
+}
+@media (max-width: 590px) and (orientation: portrait) {
+  #listSettings {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+}
+@media (orientation: landscape) and (max-height: 510px) {
+  #listSettings {
+    gap: 9px;
+    font-size: 14px;
+  }
+  #listSettings .listScale {
+    padding: 0;
+  }
+  .listControls button {
+    margin-top: 3px;
+  }
+  #listPreview {
+    height: 118px;
+  }
+}

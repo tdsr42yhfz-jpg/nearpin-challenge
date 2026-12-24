@@ -130,7 +130,9 @@ function layoutFlag() {
 }
 function refreshFlag(time = performance.now()) {
   cancelAnimationFrame(flagFrame)
-  pinLayer.hidden = state !== 'ready'
+  pinLayer.hidden =
+    state !== 'ready' ||
+    (game.classList.contains('opening') && config.startListVisible !== false)
   if (!scene || pinLayer.hidden || document.hidden) return
   const { height, cup, offset, offsetY } = scene
   pinBrush.clearRect(0, 0, pinLayer.width, pinLayer.height)
