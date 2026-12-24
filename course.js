@@ -23,7 +23,7 @@ const fileURL = (name) => name + '.webp'
 
 function layoutCourse() {
   const wide = W > H
-  const art = courseArt[config.premium ? 8 : config.theme]
+  const art = selectedArt(config)
   const custom = !config.premium && config.background
   const source = custom || fileURL(art[0] + (wide ? '-wide' : '-tall'))
   if (source !== plateURL) {
@@ -58,9 +58,14 @@ function layoutCourse() {
       next.decode?.().catch(() => {})
     }
   }
-  const key = [canvas.width, canvas.height, config.sand, !!config.premium].join(
-    '/',
-  )
+  const phase = seasonal(config) ? localPhase(config) : ''
+  const key = [
+    canvas.width,
+    canvas.height,
+    config.sand,
+    !!config.premium,
+    phase,
+  ].join('/')
   if (plateKey !== key) {
     plateKey = key
     const fallback = back.getAttribute('src') !== source
@@ -87,7 +92,8 @@ function layoutCourse() {
       }
       stage.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0)
       stage.imageSmoothingQuality = 'high'
-      stage.drawImage(back, left, top, w, h)
+      const plate = updateLights(back, fallback ? '' : phase, left, top, w, h)
+      stage.drawImage(plate, left, top, w, h)
       if (!config.sand && !custom)
         coverBunkers(stage, current, wide, left, top, w, h)
     }
@@ -103,6 +109,7 @@ function layoutCourse() {
   )
   scene = { x, y, height, cup: Math.max(4, height * 0.082), teeY, radius }
   layoutFlag()
+  syncFestival()
 }
 
 function layoutFlag() {

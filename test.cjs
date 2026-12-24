@@ -297,3 +297,52 @@ assert.equal(plan(stock), null)
 console.log(
   'PASS assisted draws, bounce and stop, multi-shot awards and exhaustion',
 )
+
+// Calendar boundaries are inclusive in the device's own time zone.
+const { festivalError, localPhase, seasonal, selectedArt } = Function(
+  'courseArt',
+  fs
+    .readFileSync(__dirname + '/festival.js', 'utf8')
+    .split('function festivalSettings(')[0] +
+    ';return {festivalError,localPhase,seasonal,selectedArt}',
+)({ 0: 'standard', 8: 'fireworks' })
+const legacy = { premium: true }
+assert.equal(selectedArt(legacy), 'fireworks')
+assert.equal(seasonal(legacy), false)
+assert.equal(festivalError(legacy), '')
+for (const yearDesign of ['garden', 'fuji']) {
+  const c = {
+    ...legacy,
+    yearDesign,
+    dayPhase: 'auto',
+    dayTimes: ['05:09', '09:45', '15:56', '20:30'],
+  }
+  assert.equal(festivalError(c), '')
+  assert.equal(selectedArt(c)[0], yearDesign)
+  assert.equal(selectedArt({ ...c, premium: false, theme: 0 }), 'standard')
+  for (const [h, m, phase] of [
+    [0, 0, 'night'],
+    [5, 8, 'night'],
+    [5, 9, 'morning'],
+    [9, 45, 'day'],
+    [15, 56, 'evening'],
+    [20, 29, 'evening'],
+    [20, 30, 'night'],
+  ]) {
+    const date = new Date(2026, 11, 31, h, m)
+    assert.equal(localPhase(c, date), phase)
+    assert.equal(localPhase({ ...c, dayPhase: 'morning' }, date), 'morning')
+  }
+  for (const bad of [
+    null,
+    [],
+    ['05:00', '10:00', '09:00', '18:00'],
+    ['05:00', '10:00', '10:00', '18:00'],
+    ['05:00', '10:00', '14:00', '24:00'],
+  ]) {
+    assert(festivalError({ ...c, dayTimes: bad }))
+  }
+}
+console.log(
+  'PASS legacy and seasonal designs, local time, midnight and manual lighting',
+)

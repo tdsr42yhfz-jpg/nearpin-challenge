@@ -85,6 +85,8 @@ function valid(c, restoring = false) {
     return '等級を2つ以上設定してください'
   for (const k of Object.keys(defaults))
     if (typeof c[k] !== typeof defaults[k]) return '設定形式を確認してください'
+  const lightError = festivalError(c)
+  if (lightError) return lightError
   if (!c.title.trim()) return 'イベント名を入力してください'
   // Optional fields keep earlier device settings and backup files valid.
   if (
@@ -225,6 +227,7 @@ function syncDialogs() {
 function openSettingsDialog(dialog) {
   dialog.setAttribute('aria-modal', 'true')
   dialog.show()
+  stopFestival()
   syncDialogs()
   layoutSettings()
   queueLayout()
@@ -284,6 +287,7 @@ function layoutSettings() {
   style.setProperty('--dialog-height', style.height)
   if ($('clubPreview')) fitClubName($('clubPreview'))
   if ($('listPreview')) previewStartList()
+  if ($('lightPreview')) previewFestival()
   const scroller = cal.open ? cal : h < 285 || $('login') ? admin : $('body')
   if (!scroller || resetDialog.open) return
   const focus = document.activeElement
@@ -460,6 +464,7 @@ function render(keep = false) {
   if (tab === 1) {
     refreshBallPreview()
     previewClub()
+    previewFestival()
     previewStartList()
   }
   if (tab === 2) report()
@@ -606,6 +611,7 @@ function eventForm() {
   const f = fieldInput
   return (
     themeSelector(draft.premium === true) +
+    festivalSettings() +
     startListSettings() +
     ballSettings() +
     '<h3>イベント情報</h3>' +
@@ -1749,11 +1755,12 @@ function previewStartList(key) {
   }
   $('listPreviewTitle').textContent =
     (previewWide ? '横画面' : '縦画面') + 'プレビュー'
-  const art = courseArt[draft.premium ? 8 : draft.theme]
+  const art = selectedArt(draft)
   const src =
     (!draft.premium && draft.background) ||
     fileURL(art[0] + (previewWide ? '-wide' : '-tall'))
-  preview.style.backgroundImage = 'url("' + src + '")'
+  if (seasonal(draft)) previewListLight(preview, previewWide)
+  else preview.style.backgroundImage = 'url("' + src + '")'
   const list = $('previewPrizes')
   const w = previewWide ? Math.max(W, H) : Math.min(W, H)
   const h = previewWide ? Math.min(W, H) : Math.max(W, H)

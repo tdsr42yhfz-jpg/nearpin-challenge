@@ -950,7 +950,10 @@ function cancelFlick(redraw = true) {
   try {
     if (game.hasPointerCapture(id)) game.releasePointerCapture(id)
   } catch {} // Safari may have discarded the pointer during rotation.
-  if (redraw) paint()
+  if (redraw) {
+    paint()
+    if (seasonal(config)) queueMicrotask(syncFestival)
+  }
 }
 function coursePoint(e, rect) {
   return {
@@ -980,6 +983,7 @@ game.onpointerdown = (e) => {
     return
   }
   drag = { id: e.pointerId, x, y, start: e.timeStamp, rect }
+  stopFestival()
 }
 function updateFlick(e) {
   if (drag?.id !== e.pointerId) return false
@@ -1041,6 +1045,7 @@ function launch(input) {
     return
   }
   state = 'flying'
+  stopFestival()
   refreshFlag()
   $('backToStart').disabled = true
   $('intro').hidden = true

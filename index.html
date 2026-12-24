@@ -3,6 +3,8 @@
 <title>ニアピンチャレンジ</title><link rel="manifest" href="app.webmanifest"><link rel="apple-touch-icon" href="icon.png"><link rel="stylesheet" href="style.css">
 <main id="game">
 <canvas id="scenery" aria-hidden="true"></canvas>
+<canvas id="oldLight" hidden aria-hidden="true"></canvas>
+<canvas id="fireSky" hidden aria-hidden="true"></canvas>
 <canvas id="pinLayer" aria-hidden="true"></canvas>
 <canvas id="course"></canvas>
 <div id="intro" hidden>
@@ -52,5 +54,5 @@
 <div><button onclick="resetDialog.close()" autofocus>キャンセル</button><button id="confirmWins" onclick="resetAllWins()">リセットする</button></div>
 </dialog>
 </div>
-<script src="engine.js"></script><script src="year.js"></script><script src="ball.js"></script><script src="prizes.js"></script><script src="game.js"></script><script src="course.js"></script><script src="odds.js"></script><script src="admin.js"></script>
+<script src="engine.js"></script><script src="year.js"></script><script src="ball.js"></script><script src="prizes.js"></script><script src="game.js"></script><script src="course.js"></script><script src="festival.js"></script><script src="odds.js"></script><script src="admin.js"></script>
 </html>
