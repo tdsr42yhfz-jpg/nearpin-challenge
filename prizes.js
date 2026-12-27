@@ -25,13 +25,11 @@ function startPrizeRow({ name, color, item, balls }, distance) {
   const grade = document.createElement('th')
   grade.scope = 'row'
   const badge = document.createElement('b')
-  const text = document.createElement('span')
-  text.textContent = name
-  badge.append(text)
+  badge.textContent = name
   badge.style.backgroundColor = colors[color]
-  badge.dataset.color = color
   if (gradeMetals[color]) badge.className = gradeMetals[color].style
-
+  if (['金', '銀', '銅', '黄', '白'].includes(color))
+    badge.style.color = '#172119'
   grade.append(badge)
   const range = document.createElement('td')
   range.textContent = distance
@@ -50,7 +48,7 @@ function startPrizeRow({ name, color, item, balls }, distance) {
     const count = document.createElement('strong')
     const unit = document.createElement('small')
     unit.textContent = '球'
-    count.append(String(quantity) + '\u2060', unit)
+    count.append(String(quantity), unit)
     gift.append(count)
   }
   prize.append(gift)
@@ -58,64 +56,99 @@ function startPrizeRow({ name, color, item, balls }, distance) {
   return row
 }
 
-function fillStartList(board, settings, wide, page = 0) {
+function fillStartList(board, settings, wide, width, room) {
   const rate =
     (settings[wide ? 'startLandscape' : 'startPortrait'] ?? 100) / 100
-  board.style.setProperty('--scale', rate)
+  const stacked = !wide && room > width * 1.04
+  const normalWidth = Math.min(width * 0.9, room * (wide ? 2.05 : 1.45), 1050)
+  // Where the full enlargement won't fit, spread the available space over
+  // the whole upper slider range instead of hitting a dead zone at 110%.
+  const fit = (base, limit) =>
+    rate <= 1
+      ? base * rate
+      : base + (rate - 1) * Math.min(base, 2 * (limit - base))
+  const actualWidth = fit(normalWidth, width)
+  const columns = stacked ? 18 : 22.8
+  const units = stacked ? 24.5 : 14.8
+  const standard = Math.min(normalWidth / columns, room / units)
+  let font = fit(standard, Math.min(width / columns, room / (units * 0.95)))
+  board.classList.toggle('stacked', stacked)
   board.classList.toggle('nightList', !!settings.premium)
+  board.style.width = actualWidth + 'px'
+  board.style.fontSize = font + 'px'
   board.innerHTML =
-    '<table aria-label="景品一覧"><thead><tr><th scope="col">等級</th><th scope="col">距離</th><th scope="col">景品</th></tr></thead><tbody></tbody></table>'
-  const indices = inventoryOrder(settings)
-  const visible =
-    board.id === 'startPrizes' ? indices.slice(page * 5, page * 5 + 5) : indices
-  board
-    .querySelector('tbody')
-    .append(
-      ...visible.map((i) =>
-        startPrizeRow(settings.grades[i], prizeDistance(settings.grades, i)),
-      ),
-    )
+    '<table aria-label="景品一覧"><colgroup><col><col><col></colgroup><thead><tr><th scope="col">等級</th><th scope="col">距離</th><th scope="col">景品</th></tr></thead><tbody></tbody></table>'
+  const body = board.querySelector('tbody')
+  const rows = inventoryOrder(settings).map((i) =>
+    startPrizeRow(settings.grades[i], prizeDistance(settings.grades, i)),
+  )
+  body.append(...rows)
+  // Fit short lists as a unit. For more rows or lengthy descriptions, only
+  // turn pages at row boundaries, so no text runs under the start button.
+  const height = () => board.offsetHeight
+  if (height() > room && rows.length <= 6) {
+    font *= Math.max(0.84, (room - 2) / height())
+    board.style.fontSize = font + 'px'
+  }
+  if (height() <= room) return null
+  const headroom = () => board.offsetHeight - body.offsetHeight + 2
+  const rowHeight = (row) => row.getBoundingClientRect().height
+  let max = Math.max(...rows.map(rowHeight))
+  for (let i = 0; i < 5 && max + headroom() > room; i++) {
+    font *= Math.min(0.94, (room - headroom()) / max)
+    board.style.fontSize = font + 'px'
+    max = Math.max(...rows.map(rowHeight))
+  }
+  const available = room - headroom()
+  const pages = [[]]
+  let used = 0
+  for (const row of rows) {
+    const h = rowHeight(row)
+    if (used && used + h > available) {
+      pages.push([])
+      used = 0
+    }
+    pages.at(-1).push(row)
+    used += h
+  }
+  let page = 0
+  body.replaceChildren(...pages[0])
+  if (pages.length === 1) return null
+  return () => {
+    page = (page + 1) % pages.length
+    body.replaceChildren(...pages[page])
+  }
 }
-let prizeTimer,
-  prizePage = 0,
-  pausedList = false
+
+function startListArea() {
+  const gap = Math.max(6, H * 0.019)
+  const top =
+    document.querySelector('#intro header').getBoundingClientRect().bottom + gap
+  const bottom = $('startYear').getBoundingClientRect().top - gap
+  return { top, bottom, room: bottom - top }
+}
+
+let prizeTimer
 function updateStartList() {
   clearInterval(prizeTimer)
   const board = $('startPrizes')
-  const pages = $('pages')
   board.hidden =
     config.startListVisible === false ||
     state !== 'ready' ||
     !game.classList.contains('opening')
-  const count = Math.ceil(config.grades.length / 5)
-  pages.hidden = board.hidden || count <= 1
-  if (board.hidden) {
-    prizePage = 0
-    board.replaceChildren()
-    return
+  board.replaceChildren()
+  if (board.hidden) return
+  const { top, bottom, room } = startListArea()
+  const turn = fillStartList(board, config, W > H, W * 0.935, room)
+  const position = () => {
+    const half = board.offsetHeight / 2
+    board.style.top = clamp(H * 0.515, top + half, bottom - half) + 'px'
   }
-  prizePage = Math.min(prizePage, count - 1)
-  fillStartList(board, config, W > H, prizePage)
-  if (pages.hidden) return
-  $('pageNumber').textContent = prizePage + 1 + ' / ' + count
-  const paused = pausedList || still.matches
-  $('pauseList').hidden = still.matches
-  $('pauseList').textContent = paused ? '再開' : '停止'
-  if (!paused)
+  position()
+  if (turn)
     prizeTimer = setInterval(() => {
-      if (!still.matches && !admin.open && !document.hidden)
-        changePage(1, false)
+      if (admin.open || document.hidden) return
+      turn()
+      position()
     }, 5000)
-}
-function changePage(dir, manual = true) {
-  const count = Math.ceil(config.grades.length / 5)
-  if (manual) pausedList = true
-  prizePage = (prizePage + count + dir) % count
-  updateStartList()
-}
-$('prevPage').onclick = () => changePage(-1)
-$('nextPage').onclick = () => changePage(1)
-$('pauseList').onclick = () => {
-  pausedList = !pausedList
-  updateStartList()
 }

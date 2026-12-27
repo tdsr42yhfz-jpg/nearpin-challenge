@@ -108,7 +108,6 @@ function layoutCourse() {
     Math.max(H * 0.061, y - H * (opening ? 0.3 : 0.19)),
   )
   scene = { x, y, height, cup: Math.max(4, height * 0.082), teeY, radius }
-  layoutHud()
   layoutFlag()
   syncFestival()
 }
