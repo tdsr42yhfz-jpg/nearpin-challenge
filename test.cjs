@@ -59,11 +59,25 @@ assert.deepEqual(
   g.map((p) => p.color),
   ['金', '銀', '銅', '緑', '青'],
 )
-assert(g.every((p) => p.limited && p.won === 0 && p.limit === p.balls))
-assert.deepEqual(g.map(stockBalance), [50, 30, 20, 10, 3])
+const limits = [2, 2, 5, 5, 75]
+assert(g.every((p) => p.limited && p.won === 0))
+assert.deepEqual(
+  g.map((p) => p.limit),
+  limits,
+)
+assert.deepEqual(g.map(stockBalance), limits)
 const initialStock = structuredClone(defaults)
-for (const d of [6, 7, 8]) assert.equal(settle(initialStock, [{ d }]).balls, 3)
-assert(!available(initialStock.grades[4]))
+for (const [i, d] of [0, 1, 3, 5, 6].entries()) {
+  const tier = initialStock.grades[i]
+  for (let left = limits[i]; left > 0; left--) {
+    const award = settle(initialStock, [{ d }])
+    assert.equal(award.issued, tier.name)
+    assert.equal(award.balls, tier.balls)
+    assert.equal(stockBalance(tier), left - 1)
+  }
+  assert(!available(tier))
+}
+assert.equal(draw(initialStock.grades), -1)
 assert.equal(settle(initialStock, [{ d: 9 }]).issued, '')
 assert.equal(
   draw(g, () => 0.04999),
@@ -74,7 +88,13 @@ assert.equal(
   1,
 )
 const old = structuredClone(defaults)
-Object.assign(old.grades[0], { max: 0.3, weight: 4, limited: true, won: 3 })
+Object.assign(old.grades[0], {
+  max: 0.3,
+  weight: 4,
+  limited: true,
+  limit: 50,
+  won: 3,
+})
 old.grades.unshift({
   ...old.grades[0],
   name: '特賞',
@@ -88,7 +108,7 @@ assert(mergeSpecialPrize(old))
 assert(!mergeSpecialPrize(old))
 assert.deepEqual(old.stockOrder, [1, 0, 4, 2, 3])
 assert.deepEqual(old.grades, [
-  { ...g[0], limited: true, won: 3 },
+  { ...g[0], limited: true, limit: 50, won: 3 },
   ...g.slice(1),
 ])
 assert.equal(settle(old, [{ d: 0 }]).balls, 50)

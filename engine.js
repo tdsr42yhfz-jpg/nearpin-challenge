@@ -70,7 +70,7 @@ const defaults = {
     weight: [5, 10, 15, 30, 40][i],
     color: ['金', '銀', '銅', '緑', '青'][i],
     limited: true,
-    limit: balls,
+    limit: [2, 2, 5, 5, 75][i],
     extra: 0,
     won: 0,
   })),

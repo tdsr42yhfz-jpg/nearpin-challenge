@@ -1098,6 +1098,7 @@ function addGrade() {
     // Custom additions retain their original unlimited, yellow template.
     color: '黄',
     limited: false,
+    limit: 10,
     name: '新等級' + a.length,
     max: a.at(-2).max + 1,
     weight: 0,
