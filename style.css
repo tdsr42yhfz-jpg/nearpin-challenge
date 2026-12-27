@@ -419,9 +419,183 @@ body:has(#admin[open])::before,
 #settingsViewport:has(#calendar[open], #resetWins[open])::after {
   z-index: 12;
 }
-#login {
-  padding: 24px;
+/* Scale the 772 × 1227 panel with the visible, safe part of the viewport. */
+body:has(#admin[open] #login)::before {
+  background: rgba(0, 27, 23, .94);
+  backdrop-filter: none;
 }
+#admin:has(#login) {
+  --safe-w: calc(var(--dialog-width, 100vw) - env(safe-area-inset-left) - env(safe-area-inset-right));
+  --safe-h: calc(var(--dialog-height, 100dvh) - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  --pin-u: min(calc(var(--safe-w) / 822), calc(var(--safe-h) / 1280), 1px);
+  inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  width: calc(772 * var(--pin-u));
+  height: calc(1227 * var(--pin-u));
+  border-radius: calc(50 * var(--pin-u));
+  overflow: hidden;
+  color-scheme: light;
+  background: #fff;
+  color: #14212b;
+}
+#login {
+  --pin-green: #00755e;
+  height: 100%;
+  display: grid;
+  grid-template-rows: 23.06% 10.1% 6.6% 45.25% 3% 7.58%;
+  grid-template-columns: 100%;
+  padding-inline: 7%;
+  text-align: center;
+  line-height: 1.2;
+  outline: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-text-size-adjust: 100%;
+}
+.loginHeading {
+  display: grid;
+  justify-items: center;
+  align-items: center;
+  grid-template-rows: 19.5% 24% 7.2% 23% 2.5% 20.5%;
+  color: var(--pin-green);
+  font-size: max(13px, calc(28 * var(--pin-u)));
+  font-weight: 700;
+}
+.loginHeading svg {
+  grid-row: 2;
+  height: 100%;
+  width: auto;
+}
+#loginTitle {
+  grid-row: 4;
+  margin: 0;
+  font-size: max(18px, calc(41 * var(--pin-u)));
+  color: #14212b;
+  letter-spacing: .025em;
+}
+.loginHeading div {
+  grid-row: 6;
+}
+#pinDisplay {
+  display: grid;
+  place-items: center;
+  border: max(2px, calc(6 * var(--pin-u))) solid #81c8fa;
+  border-radius: calc(31 * var(--pin-u));
+  background: #f1f3f6;
+  margin-inline: -1%;
+  color: #a7aaad;
+  font-size: calc(38 * var(--pin-u));
+  white-space: nowrap;
+}
+#pinDisplay.filled {
+  color: #14212b;
+  font-size: calc(29 * var(--pin-u));
+  letter-spacing: .36em;
+  padding-left: .36em;
+}
+#pinHelp {
+  margin: 0;
+  align-self: center;
+  padding-bottom: 1.8%;
+  font-size: max(12px, calc(26 * var(--pin-u)));
+  color: #69717c;
+}
+#pinHelp.pinError {
+  color: #aa2028;
+  font-weight: 700;
+}
+.pinKeys,
+.pinActions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(4, minmax(0, 1fr));
+  gap: calc(19 * var(--pin-u));
+}
+#login button {
+  padding: 0;
+  border: none;
+  min-height: 0;
+  font-family: Arial, 'Hiragino Kaku Gothic ProN', 'Noto Sans CJK JP', sans-serif;
+  font-size: max(21px, calc(52 * var(--pin-u)));
+  font-weight: 700;
+  border-radius: calc(26 * var(--pin-u));
+  background: #f1f3f6;
+  color: #14212b;
+  white-space: nowrap;
+}
+#login .pinEdit {
+  font-size: max(13px, calc(27 * var(--pin-u)));
+  color: var(--pin-green);
+}
+.pinActions {
+  grid-row: 6;
+  grid-template-rows: 100%;
+  grid-template-columns: 44% 53.3%;
+  gap: 0;
+  justify-content: space-between;
+}
+#login .pinActions button {
+  background: #fff;
+  color: #1168b6;
+  font-size: max(15px, calc(31 * var(--pin-u)));
+}
+#login .pinActions .primary {
+  background: var(--pin-green);
+  color: white;
+}
+#login button:focus-visible {
+  outline: 3px solid #267ab5;
+  outline-offset: -3px;
+}
+/* Keep the keypad in telephone order on short landscape phones. */
+@media (orientation: landscape) and (max-height: 620px) {
+  #admin:has(#login) {
+    --pin-u: min(calc(var(--safe-h) / 700), calc(var(--safe-w) / 822));
+    width: min(calc(var(--safe-w) * .94), calc(var(--safe-h) * 1.2), 560px);
+    height: calc(var(--safe-h) * .96);
+    border-radius: min(24px, calc(35 * var(--pin-u)));
+  }
+  #login {
+    grid-template-rows: 14% 11.5% 7.5% 50% 2% 13%;
+    padding-inline: 6%;
+  }
+  .loginHeading {
+    display: flex;
+    gap: .75em;
+    justify-content: center;
+    font-size: clamp(11px, 3.45dvh, 17px);
+    white-space: nowrap;
+  }
+  .loginHeading svg {
+    height: 55%;
+  }
+  #loginTitle {
+    font-size: clamp(15px, 4.65dvh, 23px);
+  }
+  #pinDisplay,
+  #pinDisplay.filled {
+    margin: 0;
+    font-size: clamp(15px, 4.6dvh, 22px);
+    border-width: 2px;
+  }
+  #pinHelp {
+    font-size: clamp(11px, 3.3dvh, 16px);
+    padding: 0;
+  }
+  .pinKeys {
+    gap: min(6px, 1.1dvh) 2.6%;
+  }
+  #login button {
+    border-radius: min(14px, 3.2dvh);
+    font-size: clamp(18px, 6.5dvh, 30px);
+  }
+  #login .pinEdit {
+    font-size: clamp(13px, 3.8dvh, 18px);
+  }
+  #login .pinActions button {
+    font-size: clamp(14px, 4.3dvh, 20px);
+  }
+}
+
 #panel {
   width: min(
     680px,
@@ -912,6 +1086,17 @@ summary {
 }
 #calendar .row > * {
   padding: 5px;
+}
+.reportGrade::before {
+  content: '';
+  display: inline-block;
+  height: .92em;
+  width: .3em;
+  margin-right: .34em;
+  vertical-align: -.06em;
+  border-radius: 2px;
+  background: var(--grade);
+  box-shadow: 0 0 0 1px #10251d24;
 }
 #entries p {
   border-bottom: 1px solid #ccdcd3;

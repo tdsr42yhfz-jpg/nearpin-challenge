@@ -53,8 +53,18 @@ assert.deepEqual(
 )
 assert.deepEqual(
   g.map((p) => p.balls),
-  [50, 30, 20, 10, 5],
+  [50, 30, 20, 10, 3],
 )
+assert.deepEqual(
+  g.map((p) => p.color),
+  ['金', '銀', '銅', '緑', '青'],
+)
+assert(g.every((p) => p.limited && p.won === 0 && p.limit === p.balls))
+assert.deepEqual(g.map(stockBalance), [50, 30, 20, 10, 3])
+const initialStock = structuredClone(defaults)
+for (const d of [6, 7, 8]) assert.equal(settle(initialStock, [{ d }]).balls, 3)
+assert(!available(initialStock.grades[4]))
+assert.equal(settle(initialStock, [{ d: 9 }]).issued, '')
 assert.equal(
   draw(g, () => 0.04999),
   0,
@@ -85,10 +95,13 @@ assert.equal(settle(old, [{ d: 0 }]).balls, 50)
 assert.equal(settle(old, [{ d: 0.001 }]).balls, 30)
 assert.equal(simulate({ ...skill, yards: 30 }, { angle: 0, power: 1 }).end.d, 0)
 assert(simulate({ ...skill, yards: 30 }, { angle: 0.01, power: 1 }).end.d > 0)
+// Sample the configured draw rates independently of prize exhaustion.
+const sampling = structuredClone(defaults)
+sampling.grades.forEach((p) => (p.limited = false))
 for (const n of [1, 3, 5]) {
   const counts = g.map(() => 0)
   for (let i = 0; i < 50000; i++) {
-    const c = { ...defaults, mode: 2, count: n },
+    const c = { ...sampling, mode: 2, count: n },
       targets = plan(c)
     const shots = targets.map((p) => ({ ...p, d: Math.hypot(p.x, p.y) }))
     const r = settle(c, shots)
@@ -105,7 +118,7 @@ for (const n of [1, 3, 5]) {
   counts.forEach((v, i) => assert(Math.abs(v / 500 - g[i].weight) < 1))
 }
 assert.equal(
-  defaults.grades.reduce((a, g) => a + g.won, 0),
+  sampling.grades.reduce((a, g) => a + g.won, 0),
   150000,
 )
 g[0].limited = true

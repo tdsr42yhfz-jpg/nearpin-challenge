@@ -235,7 +235,10 @@ function openSettingsDialog(dialog) {
 for (const dialog of dialogs) {
   dialog.addEventListener('close', () => {
     syncDialogs()
-    if (!admin.open) lastBounds = undefined
+    if (!admin.open) {
+      lastBounds = undefined
+      $('login')?.remove()
+    }
     queueLayout()
   })
 }
@@ -366,7 +369,7 @@ $('gear').onclick = () => {
   if (pinActive(config)) {
     login()
     openSettingsDialog(admin)
-    $('login').querySelector('input').focus()
+    $('login').focus({ preventScroll: true })
   } else {
     enter()
     openSettingsDialog(admin)
@@ -375,44 +378,99 @@ $('gear').onclick = () => {
 function login(migrate = false) {
   // Only an exact match against an existing long PIN unlocks migration.
   const legacy = /^\d{7,8}$/.test(config.pin)
-  const label = migrate ? '新しい管理者PIN' : '管理者PIN'
   const limit = legacy && !migrate ? config.pin.length : 6
-  admin.innerHTML = `<form id="login"><h2>${label}</h2>
-    ${migrate ? '<p>数字1〜6桁で新しいPINを設定してください。</p>' : ''}
-    <input type="password" inputmode="numeric" autocomplete="off"
-      maxlength="${limit}" aria-label="${label}" required>
-    <p role="alert"></p>
-    <button class="primary">${migrate ? '保存' : '確認'}</button>
-    <button type="button" onclick="admin.close()">キャンセル</button></form>`
+  const message = migrate
+    ? '数字1〜6桁で新しいPINを設定してください'
+    : '数字キーでPINコードを入力してください'
+  const keys = [
+    '1',
+    '2',
+    '3',
+    '4',
+    '5',
+    '6',
+    '7',
+    '8',
+    '9',
+    'クリア',
+    '0',
+    '1字消す',
+  ]
+  admin.innerHTML = `<form id="login" aria-labelledby="loginTitle" tabindex="-1">
+    <div class="loginHeading">
+      <svg aria-hidden="true" viewBox="0 0 56 68" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round">
+        <path d="M13 27V18a15 15 0 0 1 30 0v9"/>
+        <rect x="4" y="27" width="48" height="36" rx="8"/>
+        <path d="M28 42v6"/>
+      </svg>
+      <h2 id="loginTitle">${migrate ? '新しい管理者PIN' : '管理者ログイン'}</h2>
+      <div>景品・在庫管理　v${esc(document.documentElement.dataset.version)}</div>
+    </div>
+    <div id="pinDisplay" role="status" aria-label="PINコード 未入力">PINコード</div>
+    <p id="pinHelp" role="alert">${message}</p>
+    <div class="pinKeys">${keys
+      .map(
+        (key) =>
+          '<button type="button"' +
+          (key.length > 1 ? ' class="pinEdit"' : '') +
+          '>' +
+          key +
+          '</button>',
+      )
+      .join('')}</div>
+    <div class="pinActions">
+      <button type="button" class="pinCancel">キャンセル</button>
+      <button class="primary" type="submit">${migrate ? '保存' : 'ログイン'}</button>
+    </div>
+  </form>`
   const f = $('login')
-  const input = f.querySelector('input')
-  const error = f.querySelector('[role=alert]')
+  const display = $('pinDisplay')
+  const error = $('pinHelp')
+  // Only the mask is rendered. No editable element can summon a software keyboard.
+  let code = ''
+  function showPin(warning = '') {
+    display.textContent = code ? '●'.repeat(code.length) : 'PINコード'
+    display.classList.toggle('filled', !!code)
+    display.setAttribute(
+      'aria-label',
+      'PINコード ' + (code ? code.length + '桁' : '未入力'),
+    )
+    error.textContent = warning || message
+    error.classList.toggle('pinError', !!warning)
+  }
+  f.querySelector('.pinKeys').onclick = (event) => {
+    const key = event.target.closest('button')?.textContent
+    if (!key || f.inert) return
+    if (key === 'クリア') code = ''
+    else if (key === '1字消す') code = code.slice(0, -1)
+    else if (code.length < limit) code += key
+    showPin()
+  }
+  f.querySelector('.pinCancel').onclick = () => admin.close()
   f.onsubmit = async (event) => {
     event.preventDefault()
-    const code = input.value
+    if (!admin.open || !f.isConnected || f.inert) return
+    if (!code) return showPin('PINコードを入力してください')
     if (!migrate) {
       if (code !== config.pin) {
-        error.textContent = 'PINが違います'
-        input.select()
+        code = ''
+        showPin('PINが違います')
         return
       }
       if (legacy) {
         login(true)
-        $('login').querySelector('input').focus()
+        $('login').focus({ preventScroll: true })
         return
       }
     } else {
-      if (!/^\d{1,6}$/.test(code)) {
-        error.textContent = '数字1〜6桁で入力してください'
-        return
-      }
-      if (f.inert) return
+      if (!/^\d{1,6}$/.test(code))
+        return showPin('数字1〜6桁で入力してください')
       f.inert = true
       try {
         await commit({ ...config, pin: code })
       } catch (e) {
         f.inert = false
-        error.textContent = e.message
+        showPin(e.message)
         return
       }
     }
@@ -1037,6 +1095,9 @@ function addGrade() {
   draft.stockOrder = order
   a.splice(-1, 0, {
     ...defaults.grades[3],
+    // Custom additions retain their original unlimited, yellow template.
+    color: '黄',
+    limited: false,
     name: '新等級' + a.length,
     max: a.at(-2).max + 1,
     weight: 0,
@@ -1437,7 +1498,26 @@ function filtered() {
     )
   })
 }
+// Use the current palette for matching names. Retired grades keep their
+// recorded colour without updating any historical entries.
+const reportPalette = new Map()
+function reportGrade(name) {
+  const color = reportPalette.get(name)
+  return color
+    ? '<span class="reportGrade" style="--grade:' +
+        color +
+        '">' +
+        esc(name) +
+        '</span>'
+    : esc(name)
+}
 function report() {
+  reportPalette.clear()
+  for (const r of logs) {
+    if (Object.hasOwn(colors, r.color))
+      reportPalette.set(r.grade, colors[r.color])
+  }
+  for (const g of config.grades) reportPalette.set(g.name, colors[g.color])
   const names = [
     ...new Set([
       ...config.grades.map((g) => g.name),
@@ -1459,12 +1539,15 @@ function report() {
     (filter.period === 5 ? dates('filter') : '') +
     '<div class="row">' +
     names
-      .map((n, i) =>
-        btn(
-          n,
-          'filter.grade=namesForFilter[' + i + '];report()',
-          filter.grade === n ? 'on' : '',
-        ),
+      .map(
+        (n, i) =>
+          '<button class="' +
+          (filter.grade === n ? 'on' : '') +
+          '" onclick="filter.grade=namesForFilter[' +
+          i +
+          '];report()">' +
+          reportGrade(n) +
+          '</button>',
       )
       .join('') +
     '</div><div class="row">' +
@@ -1531,7 +1614,7 @@ function stats() {
     window.namesForFilter
       .map(
         (v) =>
-          esc(v) +
+          reportGrade(v) +
           ' ' +
           (counts.get(v) || 0) +
           '回（' +
@@ -1568,9 +1651,9 @@ function more(from, rows = filtered()) {
           '<br>ベスト ' +
           dist(r.best.d) +
           '　獲得 ' +
-          esc(r.grade) +
+          reportGrade(r.grade) +
           '<br>配布 ' +
-          esc(r.issued || 'スタッフ対応') +
+          (r.issued ? reportGrade(r.issued) : 'スタッフ対応') +
           ' ' +
           esc(r.item) +
           ' ' +
