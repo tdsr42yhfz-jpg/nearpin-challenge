@@ -740,6 +740,7 @@ function syncFestival() {
     !seasonal(config) ||
     state !== 'ready' ||
     admin.open ||
+    $('aimPanel').open ||
     document.hidden ||
     drag ||
     !W
@@ -764,6 +765,7 @@ function syncFestival() {
   if (!config.dayPhase || config.dayPhase === 'auto')
     clockTimer = setTimeout(syncFestival, 60030 - (Date.now() % 60000))
   if (
+    still.matches ||
     phase !== 'night' ||
     config.fireworks === false ||
     lighting?.image !== back ||

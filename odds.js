@@ -132,17 +132,30 @@ function resizeOdds(c, index, adding) {
   return ''
 }
 
-let oddsReturnScroll = 0
+let oddsOrigin,
+  oddsReturnScroll = 0
 function openOdds(index) {
+  oddsOrigin =
+    index == null
+      ? tab === 2
+        ? '.editOdds'
+        : '#openOdds'
+      : '#stockPanel .editOdds'
   oddsReturnScroll = $('body').scrollTop
   draft.drawOdds = oddsFor(draft)
   applyOdds(draft)
   renderOdds()
-  if (index != null) $('chance' + index).scrollIntoView({ block: 'nearest' })
+  admin.scrollTop = 0
+  if (index != null) {
+    const row = $('chance' + index)
+    row.scrollIntoView({ block: 'nearest' })
+    focusControl(focusables(row)[0])
+  }
 }
 function closeOdds() {
   render(true)
   $('body').scrollTop = oddsReturnScroll
+  admin.querySelector(oddsOrigin)?.focus()
 }
 function selectedOdds() {
   return draft.drawOdds.profiles[draft.drawOdds.selected]
@@ -170,12 +183,12 @@ function oddsRow(i) {
 
 function renderOdds() {
   admin.innerHTML = `<div id="panel" class="oddsPanel">
-    <div class="heading">抽選確率の設定<button onclick="closeOdds()">${tab === 2 ? '基本設定に戻る' : '在庫に戻る'}</button></div>
-    <div id="body">
+    <div class="heading"><h2>抽選確率の設定</h2><button onclick="closeOdds()">${tab === 2 ? '基本設定に戻る' : '在庫に戻る'}</button></div>
+    <div id="body" tabindex="0" aria-label="確率の調整">
       <div class="oddsChoices" role="group" aria-label="抽選の難易度">
         ${oddsNames.map((name, i) => btn(name, 'chooseOdds(' + i + ')')).join('')}
       </div>
-      <p id="oddsHint"></p>
+      <p id="oddsHint"></p><small>0〜100%（0.01%刻み）。固定以外で合計100%に調整します。</small>
       <div class="oddsActions">
         <span>固定以外を調整</span>
         ${btn('均等配分', 'spreadOdds(true)')}
@@ -183,7 +196,7 @@ function renderOdds() {
       </div>
       ${inventoryOrder(draft).map(oddsRow).join('')}
     </div>
-    <footer><div><span id="error"></span><b id="sum" role="status"></b></div>
+    <footer><div><span role="alert" id="error"></span><b id="sum" role="status"></b></div>
     <button class="primary" id="save" onclick="save()">設定を保存</button></footer>
   </div>`
   for (const el of admin.querySelectorAll('.chance input')) {
@@ -195,6 +208,26 @@ function renderOdds() {
       base = selectedOdds().values.slice()
     }
     el.oninput = () => {
+      if (el.type === 'number') {
+        const error = !el.value || !el.validity.valid
+        inlineValidation(
+          el,
+          error ? '0〜' + el.max + '%の範囲で0.01%刻みで入力してください' : '',
+        )
+        if (error) {
+          if (Number.isFinite(el.valueAsNumber)) {
+            changeChance(
+              selectedOdds(),
+              i,
+              clamp(el.valueAsNumber, 0, 100) * 100,
+              base,
+            )
+            refreshOdds(el)
+          }
+          validate()
+          return
+        }
+      }
       if (!Number.isFinite(el.valueAsNumber)) return
       changeChance(
         selectedOdds(),
@@ -206,10 +239,11 @@ function renderOdds() {
     }
     el.onchange = el.onblur = () => {
       base = undefined
-      refreshOdds()
+      if (!el.hasAttribute('aria-invalid')) refreshOdds()
     }
   }
   refreshOdds()
+  focusControl(admin.querySelector('.oddsChoices [aria-pressed=true]'))
 }
 function chooseOdds(i) {
   draft.drawOdds.selected = i
@@ -269,10 +303,25 @@ function refreshOdds(editing) {
     minus.disabled = disabled || locked || value === 0
     plus.disabled = disabled || locked || value >= limit
     range.disabled = input.disabled = disabled || locked
+    for (const element of [range, input, minus, plus]) {
+      if (!element.disabled) element.removeAttribute('title')
+      else
+        element.title = locked
+          ? '固定中です'
+          : disabled
+            ? '他の等級の固定を解除してください'
+            : element === minus
+              ? '下限です'
+              : '上限です'
+    }
     range.value = value / 100
     range.setAttribute('aria-valuetext', value / 100 + '%')
     input.max = (locked ? value : limit) / 100
-    if (editing !== input || input.valueAsNumber !== value / 100)
+    if (!editing || editing === range) inlineValidation(input, '')
+    if (
+      !input.hasAttribute('aria-invalid') &&
+      (editing !== input || input.valueAsNumber !== value / 100)
+    )
       input.value = value / 100
   }
   validate()

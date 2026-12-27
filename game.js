@@ -42,17 +42,25 @@ function upgradePrizes(record) {
   return renamed || merged
 }
 document.addEventListener('DOMContentLoaded', () => {
-  const openDB = indexedDB.open('nearpin-event', 1)
+  let openDB
+  try {
+    openDB = indexedDB.open('nearpin-event', 1)
+  } catch {
+    loadFailed()
+    return
+  }
   openDB.onupgradeneeded = () => {
     openDB.result.createObjectStore('data')
     openDB.result.createObjectStore('logs', { keyPath: 'time' })
   }
-  openDB.onerror = () => message('端末の保存機能を有効にしてください')
+  openDB.onerror = loadFailed
+  openDB.onblocked = () => message('他のタブを閉じてから再読み込みしてください')
   openDB.onsuccess = () => {
     db = openDB.result
     const tx = db.transaction(['data', 'logs']),
       a = tx.objectStore('data').get('current'),
       b = tx.objectStore('logs').getAll()
+    tx.onabort = loadFailed
     tx.oncomplete = () => {
       const changedCourse = migrateCourses(a.result)
       const upgraded = a.result && (upgradePrizes(a.result) || changedCourse)
@@ -116,7 +124,7 @@ function message(s) {
 function dist(d) {
   if (!d) return 'ホールインワン'
   const mm = Math.ceil(d * 1000 - 1e-9)
-  return d < 1 ? mm / 10 + ' cm' : mm / 1000 + ' m'
+  return d < 1 ? mm / 10 + '\u00a0cm' : mm / 1000 + '\u00a0m'
 }
 // Navigation never starts a new round. A paused draw keeps its original
 // targets and completed shots until the result has been committed.
@@ -134,6 +142,7 @@ $('startYear').onclick = () => {
     return
   setOpening(false)
   resize()
+  $(config.mode === 2 ? 'shoot' : 'hint').focus({ preventScroll: true })
 }
 $('backToStart').onclick = () => {
   if (
@@ -144,33 +153,16 @@ $('backToStart').onclick = () => {
   )
     return
   setOpening(true)
+  $('landing').scrollTop = 0
   resize()
+  $('startYear').focus({ preventScroll: true })
 }
 function showClubName(settings) {
   const slot = $('clubName')
   const name = settings.brand && !settings.premium ? settings.store.trim() : ''
   slot.hidden = !name
   slot.firstElementChild.textContent = name
-  fitClubName(slot)
 }
-function fitClubName(slot) {
-  if (!slot || slot.hidden || !slot.clientWidth) return
-  const text = slot.firstElementChild
-  const max = Math.max(13, Math.min(42, slot.clientHeight * 0.79))
-  text.style.fontSize = max + 'px'
-  text.style.whiteSpace = 'nowrap'
-  const available = slot.clientWidth * 0.91
-  const size = Math.min(max, (max * available) / Math.max(1, text.scrollWidth))
-  if (size < Math.min(max * 0.65, 14) && slot.clientHeight > 22) {
-    text.style.whiteSpace = 'normal'
-    text.style.fontSize = Math.min(slot.clientHeight / 2.25, size * 1.88) + 'px'
-    if (text.scrollHeight > slot.clientHeight) {
-      text.style.whiteSpace = 'nowrap'
-      text.style.fontSize = size + 'px'
-    }
-  } else text.style.fontSize = size + 'px'
-}
-
 function reset() {
   stopEffects()
   syncAudio()
@@ -187,6 +179,7 @@ function presentStart() {
   syncBallLogo()
   state = 'ready'
   $('intro').hidden = false
+  $('landing').scrollTop = 0
   $('result').hidden = true
   message('')
   const premium = c.premium === true
@@ -194,10 +187,12 @@ function presentStart() {
   setOpening(true)
   const heading = document.querySelector('h1')
   heading.textContent = premium ? '年末ニアピンチャレンジ' : c.title
-  if (!premium && c.title === 'ニアピンチャレンジ') {
+  if (premium || c.title === 'ニアピンチャレンジ') {
     const word = document.createElement('span')
     word.textContent = 'チャレンジ'
-    heading.replaceChildren('ニアピン', word)
+    const name = document.createElement('span')
+    name.textContent = premium ? '年末ニアピン' : 'ニアピン'
+    heading.replaceChildren(name, word)
   }
   $('sub').textContent = premium ? 'YEAR-END GOLF CHALLENGE' : c.sub
   showClubName(c)
@@ -240,6 +235,8 @@ function presentStart() {
   const ended = !c.grades.some(available)
   game.classList.toggle('ended', ended)
   $('eventEnd').hidden = !ended
+  const host = ended ? $('intro') : $('landing')
+  if ($('gear').parentNode !== host) host.append($('gear'))
   if (ended) {
     state = 'empty'
     $('hint').hidden = $('shoot').hidden = true
@@ -272,14 +269,6 @@ function resize() {
   }
   ctx.setTransform(pixelsX / W, 0, 0, pixelsY / H, 0, 0)
   layoutCourse()
-  const title = document.querySelector('h1')
-  title.style.fontSize = ''
-  if (title.scrollWidth > W * 0.93)
-    title.style.fontSize =
-      (parseFloat(getComputedStyle(title).fontSize) * W * 0.93) /
-        title.scrollWidth +
-      'px'
-  fitClubName($('clubName'))
   updateStartList()
   paint()
 }
@@ -966,7 +955,7 @@ game.onpointerdown = (e) => {
   if (
     state !== 'ready' ||
     game.classList.contains('opening') ||
-    admin.open ||
+    topLayer() ||
     config.mode === 2 ||
     e.target.closest('button')
   )
@@ -1041,7 +1030,7 @@ function launch(input) {
     usesLottery(config) &&
     !config.grades.some((g) => available(g) && g.weight > 0)
   ) {
-    alert('スタッフにお声がけください')
+    message('ショットを開始できません。スタッフにお声がけください')
     return
   }
   state = 'flying'
@@ -1109,16 +1098,41 @@ async function finish() {
       state = 'ready'
       $('backToStart').disabled = false
       resize()
+      focusControl($(config.mode === 2 ? 'shoot' : 'hint'))
     }, 1600)
     return
   }
   const next = structuredClone(config),
     r = settle(next, shots)
-  try {
-    await commit(next, r)
-  } catch (e) {
-    message(e.message)
-    return
+  // Retry the exact same pending transaction, never draw or settle twice.
+  while (true) {
+    try {
+      message('結果を保存中…')
+      await commit(next, r)
+      message('')
+      break
+    } catch (e) {
+      message('')
+      const retry = await askUser(
+        '結果を保存できません',
+        e.message +
+          ' 再試行しても当選は重複しません。終了すると未保存の結果は失われます。',
+        '再試行',
+        '保存せず終了',
+      )
+      if (!retry) {
+        if (
+          await askUser(
+            '未保存の結果を終了',
+            'この結果と在庫変更は記録されません。取り消せません。',
+            '終了する',
+          )
+        ) {
+          reset()
+          return
+        }
+      }
+    }
   }
   showResult(r)
 }
@@ -1161,6 +1175,8 @@ function showResult(r) {
   const win = $('result'),
     hole = !r.best.d
   state = 'result'
+  $('intro').hidden = true
+  win.scrollTop = 0
   win.hidden = false
   win.style.backgroundImage = config.cover
     ? 'linear-gradient(#002a2266,#002a2266),url(' + config.cover + ')'
@@ -1168,52 +1184,27 @@ function showResult(r) {
   win.style.backgroundSize = 'cover'
   win.style.backgroundPosition = 'center'
   win.className = hole && config.fx && config.premium !== true ? 'jackpot' : ''
-  win.innerHTML =
-    '<article><div class="map"><canvas width="640" height="440" id="map"></canvas></div><div class="award"><div>ベストショット　ピンまで</div><strong>' +
-    dist(r.best.d) +
-    '</strong><h2 style="border-color:' +
-    colors[r.color] +
-    '">' +
-    esc(r.grade) +
-    '</h2>' +
-    (r.issued
-      ? (r.grade !== r.issued ? '代替景品（' + esc(r.issued) + '）<br>' : '') +
-        esc(r.item) +
-        ' <b>' +
-        r.balls +
-        ' 球</b>'
-      : '景品はスタッフにお尋ねください') +
-    (shots.length > 1
-      ? '<div class="records">' +
-        shots
-          .map(
-            (p, i) =>
-              (p === r.best ? '★ ' : '') + (i + 1) + '球目 ' + dist(p.d),
-          )
-          .join('　') +
-        '</div>'
-      : '') +
-    '</div><footer id="again">結果を確認してください</footer></article>'
+  win.innerHTML = resultContent(r)
   if (config.premium === true) yearAward(win, r)
+  win.focus({ preventScroll: true })
   const observer = new ResizeObserver(() => drawMap(r, hole))
   observer.observe($('map'))
   mapObserver = observer
   drawMap(r, hole)
-  if (config.fx)
-    win.querySelector('article').animate(
-      [
-        { transform: 'scale(.86)', opacity: 0.2 },
-        { transform: 'scale(1)', opacity: 1 },
-      ],
-      { duration: 400 },
-    )
+  if (config.fx && !still.matches)
+    win
+      .querySelector('article')
+      .animate([{ transform: 'scale(.92)' }, { transform: 'scale(1)' }], {
+        duration: 400,
+      })
   ;(hole
     ? [523, 659, 784, 1047, 784, 1047, 1319, 1568]
     : [523, 659, 784, 1047]
   ).forEach((v, i) => note(v, 0.68, 0.12, i * 0.14, v, 'triangle'))
   timer = setTimeout(() => {
     state = 'done'
-    $('again').textContent = 'タップして最初に戻る'
+    $('again').disabled = false
+    $('again').textContent = '最初に戻る'
     if (config.auto)
       timer = setTimeout(
         reset,
@@ -1222,6 +1213,17 @@ function showResult(r) {
   }, config.delay * 1000)
 }
 $('result').onclick = () => {
-  if (state === 'done') reset()
+  if (state === 'done') {
+    reset()
+    $(state === 'ready' ? 'startYear' : 'gear').focus({ preventScroll: true })
+  }
 }
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js')
+if ('serviceWorker' in navigator)
+  navigator.serviceWorker
+    .register('./sw.js')
+    .catch(() =>
+      notify(
+        'オフライン用の保存に失敗しました。通信状況を確認してください。',
+        true,
+      ),
+    )

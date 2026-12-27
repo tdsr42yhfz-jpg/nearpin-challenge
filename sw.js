@@ -1,5 +1,5 @@
 const prefix = 'nearpin-' + self.registration.scope + '-',
-  version = prefix + '25'
+  version = prefix + '26'
 const files = [
   './',
   'index.html',
@@ -15,6 +15,7 @@ const files = [
   'standard-thumb.webp',
   'year-thumb.webp',
   'admin.js',
+  'ui.js',
   'odds.js',
   'engine.js',
   'app.webmanifest',

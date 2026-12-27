@@ -75,7 +75,47 @@ function edit(el, k, i) {
       : el.type === 'checkbox'
         ? el.checked
         : el.value
-  if (k === 'limited') render(true)
+  if (el.type === 'number')
+    inlineValidation(
+      el,
+      el.value !== '' && el.validity.valid
+        ? ''
+        : el.min +
+            '〜' +
+            el.max +
+            'の範囲で入力してください（' +
+            el.step +
+            '刻み）',
+    )
+  if (['name', 'item', 'title'].includes(k))
+    inlineValidation(
+      el,
+      el.value.trim() ? '' : '空欄です。名称を入力してください',
+    )
+  if (k === 'max' && el.validity.valid && el.value !== '') {
+    const lo = draft.grades[i - 1].max,
+      hi = draft.grades[i + 1].max
+    if (obj.max <= lo || (hi !== null && obj.max >= hi))
+      inlineValidation(
+        el,
+        lo +
+          'mより大きく' +
+          (hi === null ? '' : '、' + hi + 'mより小さく') +
+          '設定してください',
+      )
+  }
+  if (
+    k === 'name' &&
+    el.value.trim() &&
+    draft.grades.some(
+      (other) => other !== obj && other.name.trim() === el.value.trim(),
+    )
+  )
+    inlineValidation(el, '他の等級と違う名前を入力してください')
+  if (k === 'limited') {
+    render(true)
+    return
+  }
   if (k === 'store' || k === 'brand') previewClub()
   if (i >= 0) updateRow(i)
   validate()
@@ -204,33 +244,39 @@ function roundError(c) {
   return ''
 }
 function validate() {
-  const error = valid(draft) || roundError(draft)
-  $('error').textContent = error
+  const error =
+    valid(draft) ||
+    roundError(draft) ||
+    (admin.querySelector('[aria-invalid=true]')
+      ? '入力内容を確認してください'
+      : '')
+  $('error').textContent = error || (pending ? '画像の処理中です…' : '')
   $('save').disabled = !!error || pending > 0
   if ($('sum'))
     $('sum').textContent =
       ($('openOdds')
-        ? oddsNames[oddsFor(draft).selected] + '　合計 '
-        : '抽選確率 合計 ') +
-      (Number.isFinite(total(draft)) ? +total(draft).toFixed(6) : '—') +
-      '%'
+        ? oddsNames[oddsFor(draft).selected] + '　'
+        : '抽選確率 ') + oddsTotal(draft)
 }
 // Settings share a single hit-test surface. Keep the controls mounted while
 // Safari updates the layout viewport, visible area and keyboard independently.
 const viewportLayer = $('settingsViewport')
 const resetDialog = $('resetWins')
-const dialogs = [admin, cal, resetDialog]
+const dialogs = [admin, cal, resetDialog, $('decision'), $('aimPanel')]
 function syncDialogs() {
-  game.inert = admin.open
-  admin.inert = cal.open || resetDialog.open
+  const top = topLayer()
+  game.inert = !!top
+  for (const d of dialogs) d.inert = d.open && d !== top
 }
-function openSettingsDialog(dialog) {
+function openSettingsDialog(dialog, origin) {
+  const source = origin || invokingButton || document.activeElement
   dialog.setAttribute('aria-modal', 'true')
   dialog.show()
   stopFestival()
   syncDialogs()
   layoutSettings()
   queueLayout()
+  activateLayer(dialog, source)
 }
 for (const dialog of dialogs) {
   dialog.addEventListener('close', () => {
@@ -239,26 +285,25 @@ for (const dialog of dialogs) {
       lastBounds = undefined
       $('login')?.remove()
     }
+    if (!dialog.open) returnFocus(dialog)
     queueLayout()
+    syncFestival()
   })
 }
 document.addEventListener('keydown', (event) => {
-  if (
-    !admin.open ||
-    event.key !== 'Escape' ||
-    event.defaultPrevented ||
-    event.isComposing
-  )
+  if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing)
     return
+  const dialog = topLayer()
+  if (!dialog) return
   event.preventDefault()
-  const dialog = resetDialog.open ? resetDialog : cal.open ? cal : admin
+  if (dialog === admin && ($('panel')?.inert || $('login')?.inert)) return
   if (dialog.dispatchEvent(new Event('cancel', { cancelable: true })))
     dialog.close()
 })
 
 let layoutFrame, settleTimer, finalTimer, lastBounds
 function layoutSettings() {
-  if (!admin.open) return
+  if (!dialogs.some((d) => d.open)) return
   const v = window.visualViewport
   const width = document.documentElement.clientWidth || innerWidth
   const height = document.documentElement.clientHeight || innerHeight
@@ -288,10 +333,14 @@ function layoutSettings() {
   style.height = h < height - 1 ? h + 'px' : ''
   style.setProperty('--dialog-width', style.width)
   style.setProperty('--dialog-height', style.height)
-  if ($('clubPreview')) fitClubName($('clubPreview'))
   if ($('listPreview')) previewStartList()
   if ($('lightPreview')) previewFestival()
-  const scroller = cal.open ? cal : h < 285 || $('login') ? admin : $('body')
+  const scroller =
+    topLayer() !== admin ||
+    !$('body')?.clientHeight ||
+    admin.scrollHeight > admin.clientHeight
+      ? topLayer()
+      : $('body')
   if (!scroller || resetDialog.open) return
   const focus = document.activeElement
   if (!scroller.contains(focus) || !focus.matches('input,select,textarea'))
@@ -353,6 +402,12 @@ function pinFields() {
     value="${esc(draft.pin)}" oninput="editPin(this)"></label>`
 }
 function editPin(input) {
+  inlineValidation(
+    input,
+    input.value && !/^\d{1,6}$/.test(input.value)
+      ? '半角の数字1〜6桁で入力してください'
+      : '',
+  )
   draft.pin = input.value
   $('pinEnabled').checked = draft.pinEnabled = Boolean(draft.pin)
   validate()
@@ -381,7 +436,7 @@ function login(migrate = false) {
   const limit = legacy && !migrate ? config.pin.length : 6
   const message = migrate
     ? '数字1〜6桁で新しいPINを設定してください'
-    : '数字キーでPINコードを入力してください'
+    : '数字キーでPINを入力してください'
   const keys = [
     '1',
     '2',
@@ -426,6 +481,11 @@ function login(migrate = false) {
   const f = $('login')
   const display = $('pinDisplay')
   const error = $('pinHelp')
+  const count = document.createElement('span')
+  count.className = 'srOnly'
+  count.setAttribute('role', 'status')
+  f.append(count)
+  display.removeAttribute('role')
   // Only the mask is rendered. No editable element can summon a software keyboard.
   let code = ''
   function showPin(warning = '') {
@@ -435,6 +495,7 @@ function login(migrate = false) {
       'aria-label',
       'PINコード ' + (code ? code.length + '桁' : '未入力'),
     )
+    count.textContent = display.getAttribute('aria-label')
     error.textContent = warning || message
     error.classList.toggle('pinError', !!warning)
   }
@@ -474,7 +535,10 @@ function login(migrate = false) {
         return
       }
     }
-    if (admin.open && f.isConnected) enter()
+    if (admin.open && f.isConnected) {
+      enter()
+      focusControl(admin.querySelector('nav .on'))
+    }
   }
 }
 function enter() {
@@ -493,9 +557,10 @@ function render(keep = false) {
     editor = -1
     stockKey = ''
   }
+  const restoreControl = rememberControl(admin)
   const scroll = keep ? $('body')?.scrollTop : 0
   admin.innerHTML =
-    '<div id="panel"><div class="heading">管理者設定' +
+    '<div id="panel"><div class="heading"><h2>管理者設定</h2>' +
     '<div class="headingActions">' +
     (tab === 0
       ? '<button class="resetWins" onclick="askResetWins()">当選済み<wbr>一括リセット</button>' +
@@ -507,18 +572,21 @@ function render(keep = false) {
     labels
       .map((v, i) => btn(v, 'tab=' + i + ';render()', tab === i ? 'on' : ''))
       .join('') +
-    '</nav>' +
+    '</nav><div id="body" tabindex="0" aria-label="' +
+    labels[tab] +
+    '">' +
     (tab === 0
-      ? '<div id="stockHeaders" class="stockLine"><span>等級・景品</span><span>初期</span><span>当選済</span><span>残り</span><span></span><span></span></div>'
+      ? '<div id="stockHeaders" class="stockLine"><span>等級・景品</span><span>初期在庫</span><span>当選済み</span><span>残り在庫</span><span></span><span></span></div>'
       : '') +
-    '<div id="body">' +
     [prizes, eventForm, basic][tab]() +
-    '</div><footer><div><span id="error"></span>' +
+    '</div><footer><div><span id="error" role="alert"></span>' +
     (tab === 0
       ? '<button id="openOdds" onclick="openOdds()"><span>抽選確率を設定</span><b id="sum"></b></button>'
       : '') +
     '</div><button class="primary" id="save" onclick="save()">設定を保存</button></footer></div>'
-  clearInterval(listPreviewTimer)
+  if (tab !== 0) groupSettings()
+  if (tab === 0) enhanceRows()
+  enhanceForm()
   if (tab === 1) {
     refreshBallPreview()
     previewClub()
@@ -528,19 +596,25 @@ function render(keep = false) {
   if (tab === 2) report()
   if (stockSaving) $('panel').inert = true
   $('body').scrollTop = scroll || 0
+  if (!keep) admin.scrollTop = 0
   validate()
+  if (admin.open) restoreControl()
 }
 async function save() {
   if ($('save').disabled || valid(draft) || roundError(draft)) return
   $('save').disabled = true
+  busy(true)
   try {
     await commit(draft)
     admin.close()
+    notify('保存しました')
     syncAudio()
     presentStart()
   } catch (e) {
-    alert(e.message)
     validate()
+    savingError(e)
+  } finally {
+    busy(false)
   }
 }
 function setAssistDecision(value) {
@@ -592,6 +666,7 @@ function basic() {
       .join('') +
     '</div></div>' +
     f('yards', 'ピンまで（yd）', 10, 250) +
+    '<h3>ショット回数・操作</h3>' +
     '<div class="row">' +
     [1, 2, 3, 5]
       .map((n) =>
@@ -603,7 +678,7 @@ function basic() {
       )
       .join('') +
     '</div>' +
-    f('count', '1人あたりの球数', 1, 999) +
+    f('count', '1人あたりの球数（球）', 1, 999) +
     f('sensitivity', 'フリック感度（%）', 10, 300) +
     (draft.mode === 1
       ? select('assist', 'アシストの強さ', ['弱', '中', '強']) +
@@ -634,19 +709,20 @@ function basic() {
     ) +
     '</select></label>' +
     f('speed', '風速（m/s）', 0, 25, 0.5) +
-    '<h3>サウンド・結果画面</h3>' +
+    '<h3>サウンド</h3>' +
     f('sound', '効果音') +
     f('music', 'BGM') +
+    '<h3>結果画面</h3>' +
     f('fx', '当選演出') +
     f('delay', 'タップ解禁まで（秒）', 0, 60, 0.1) +
     f('auto', '自動で最初に戻る') +
     f('seconds', '結果表示時間（秒）', 1, 3600) +
-    '<h3>端末管理</h3><small>先頭の0も使えます。PINを空欄にすると認証はオフになります。</small>' +
+    '<h3>管理者PIN</h3><small>数字1〜6桁。先頭の0も使えます。PINを空欄にすると認証はオフになります。</small>' +
     pinFields() +
-    '<details ontoggle="if(this.open)this.scrollIntoView()"><summary>履歴・集計・CSV出力</summary><div id="search"></div><div id="data"></div></details>' +
-    '<details><summary>バックアップとリセット</summary><p>保存済みの設定・PIN・画像・在庫・全履歴が含まれます。ファイルは安全に保管してください。</p>' +
+    '<h3>履歴と端末データ</h3><details ontoggle="if(this.open)this.scrollIntoView()"><summary>履歴・集計・CSV出力</summary><div id="search"></div><div id="data"></div></details>' +
+    '<details><summary>バックアップと復元</summary><p>保存済みの設定・PIN・画像・在庫・全履歴が含まれます。ファイルは安全に保管してください。</p>' +
     btn('バックアップを保存', 'backup()') +
-    '<label>復元<input type="file" accept=".json" onchange="restore(this)"></label><p>リセットはすぐに反映されます。</p>' +
+    '<label>復元<input type="file" accept=".json" onchange="restore(this)"></label></details><details><summary>データのリセット</summary><p>リセットはすぐに反映されます。</p>' +
     btn('履歴・当選個数をリセット', 'clearHistory()', 'danger') +
     '</details>'
   )
@@ -657,11 +733,9 @@ function previewClub() {
   const name = draft.brand ? draft.store.trim() : ''
   preview.hidden = !name || draft.premium === true
   preview.firstElementChild.textContent = name
-  fitClubName(preview)
   if (!config.premium) showClubName(draft)
 }
 admin.addEventListener('close', () => {
-  clearInterval(listPreviewTimer)
   showClubName(config)
   if (game.classList.contains('opening')) updateStartList()
 })
@@ -676,6 +750,11 @@ function eventForm() {
     f('title', 'イベント名', 0, 24) +
     f('sub', 'サブタイトル', 0, 36) +
     select('theme', 'コーステーマ', themes) +
+    (draft.premium
+      ? ''
+      : '<img class="themeView" alt="コースのプレビュー" src="' +
+        (draft.background || fileURL(selectedArt(draft)[0] + '-wide')) +
+        '">') +
     f('store', '店舗名') +
     '<div id="clubPreview" aria-label="店舗名プレビュー" hidden><span></span></div>' +
     f('brand', '店舗名・ロゴを表示') +
@@ -692,7 +771,7 @@ function eventForm() {
             ? '<img src="' +
               draft[k] +
               '">' +
-              btn('削除', 'delete draft.' + k + ';render(true)', 'danger')
+              btn('削除', "removeArt('" + k + "')", 'danger')
             : '') +
           '<input type="file" accept="image/*" onchange="upload(this,\'' +
           k +
@@ -716,7 +795,7 @@ function ballSettings() {
         <button class="on" onclick="$('ballFile').click()" ${pending ? 'disabled' : ''}>${exists ? '画像を変更' : 'ロゴ画像を選択'}</button>
         ${exists ? '<button class="danger" onclick="removeBallLogo()" ' + (pending ? 'disabled' : '') + '>削除</button>' : ''}
       </div>
-      <small>PNG・JPEG・WebP</small>
+      <small>PNG・JPEG・WebP。画像を選ぶと表示とサイズを変更できます。</small>
       <label>ロゴを表示<input id="ballVisible" type="checkbox" ${disabled} ${exists && draft.ballVisible !== false ? 'checked' : ''}
         onchange="draft.ballVisible=this.checked;refreshBallPreview()"></label>
       <label for="ballSize">ロゴサイズ<output id="ballValue" for="ballSize">${size}%</output></label>
@@ -738,8 +817,32 @@ function refreshBallPreview() {
     g.drawImage(printedBall(draft, draftInk), 0, 0, 400, 400)
   })
 }
-function removeBallLogo() {
-  if (!confirm('ボールのロゴ画像を削除しますか？')) return
+async function removeArt(key) {
+  const name = {
+    cover: 'カバー画像',
+    logo: '店舗ロゴ',
+    background: '背景画像',
+  }[key]
+  if (
+    !(await askUser(
+      name + 'を削除しますか？',
+      '保存すると元に戻せません。保存前に設定を閉じると変更を破棄できます。',
+      '削除する',
+    ))
+  )
+    return
+  delete draft[key]
+  render(true)
+}
+async function removeBallLogo() {
+  if (
+    !(await askUser(
+      'ボールのロゴ画像を削除しますか？',
+      '保存すると元に戻せません。保存前に設定を閉じると変更を破棄できます。',
+      '削除する',
+    ))
+  )
+    return
   delete draft.ballLogo
   delete draft.ballVisible
   delete draft.ballSize
@@ -756,7 +859,7 @@ async function upload(el, key) {
   if (ball) {
     el.value = ''
     if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
-      alert('PNG・JPEG・WebPの画像を選択してください')
+      reportFailure('PNG・JPEG・WebPの画像を選択してください')
       return
     }
     for (const button of admin.querySelectorAll('.ballActions button'))
@@ -784,7 +887,7 @@ async function upload(el, key) {
       owner.ballSize = logoSize(owner)
     } else owner[key] = c.toDataURL('image/webp', 0.91)
   } catch {
-    alert('画像を読み込めませんでした')
+    reportFailure('画像を読み込めませんでした')
   } finally {
     URL.revokeObjectURL(url)
     pending--
@@ -799,8 +902,16 @@ function toggleEditor(i, key = '') {
   editor = closing ? -1 : i
   stockKey = closing ? '' : key
   render(true)
+  if (closing) {
+    const back = $('stock' + i).querySelector('.' + (key || 'editBtn'))
+    back.focus()
+    back.scrollIntoView({ block: 'nearest' })
+  }
   if (editor !== -1) {
     const panel = $('stockPanel')
+    focusControl(panel.querySelector('b'))
+    if (admin.scrollHeight > admin.clientHeight)
+      panel.scrollIntoView({ block: 'nearest' })
     const body = $('body')
     const row = panel.parentNode.getBoundingClientRect()
     const bounds = body.getBoundingClientRect()
@@ -836,19 +947,21 @@ function updateRow(i) {
   const g = draft.grades[i],
     row = $('stock' + i)
   row.dataset.status = stockStatus(g)
-  row.querySelector('.stockName b').textContent = g.name + ' ' + g.balls + '球'
+  row.querySelector('.stockName b').textContent =
+    g.name + '　配布' + g.balls + '球'
   row.querySelector('.stockName span').textContent = g.item
   for (const k of ['limit', 'left']) {
     const el = row.querySelector('.' + k)
-    el.textContent = quantity(g, k)
-    el.classList.toggle('long', el.textContent.length > 4)
+    showQuantity(el, g, k)
+    el.classList.toggle('long', String(quantity(g, k)).length > 4)
     el.setAttribute(
       'aria-label',
       g.name +
         ' ' +
         (k === 'limit' ? '初期在庫' : '残り在庫') +
         ' ' +
-        el.textContent +
+        quantity(g, k) +
+        (g.limited ? '個' : '') +
         ' ' +
         stockLabels[row.dataset.status] +
         'を変更',
@@ -871,6 +984,7 @@ function stockControl(g, i, key) {
     (key === 'limit' ? '初期在庫' : '残り在庫') +
     ' ' +
     value +
+    (g.limited ? '個' : '') +
     ' ' +
     stockLabels[stockStatus(g)] +
     'を変更">' +
@@ -899,7 +1013,7 @@ function prizes() {
           colors[g.color] +
           '">' +
           esc(g.name) +
-          ' ' +
+          '　配布' +
           g.balls +
           '球</b><span>' +
           esc(g.item) +
@@ -938,7 +1052,9 @@ function prizes() {
 function adjustPanel(g, i) {
   const label = stockKey === 'limit' ? '初期在庫' : '残り在庫'
   return (
-    '<div class="stockTitle"><b>' +
+    '<div class="stockTitle"><b tabindex="-1">' +
+    esc(g.name) +
+    '　' +
     label +
     'を変更</b>' +
     btn('閉じる', 'toggleEditor(' + i + ',stockKey)') +
@@ -965,6 +1081,11 @@ function stockStep(n) {
 function changeQuantity(el) {
   const g = draft.grades[editor],
     v = el.valueAsNumber
+  const invalid = !Number.isSafeInteger(v) || v < 0 || v > +el.max
+  inlineValidation(
+    el,
+    invalid ? '0〜' + el.max + 'の整数で入力してください' : '',
+  )
   if (stockKey === 'limit') g.limit = v
   else {
     // Keep the initial inventory and the count of awarded prizes intact.
@@ -975,6 +1096,10 @@ function changeQuantity(el) {
       !Number.isSafeInteger(delta) ||
       Math.abs(delta) > 99999999
     ) {
+      inlineValidation(
+        el,
+        '補充・減算の上限は99999999個です。個数を確認してください',
+      )
       $('error').textContent = '個数を確認してください'
       $('save').disabled = true
       return
@@ -988,7 +1113,9 @@ function changeQuantity(el) {
 function gradeEditor(g, i) {
   const f = (k, l) => fieldInput(k, l, 0, 99999999, 1, i)
   return (
-    '<div class="stockTitle"><b>' +
+    '<div class="stockTitle"><b tabindex="-1">' +
+    esc(g.name) +
+    '　' +
     (i === 0
       ? 'ホールインワン'
       : g.max === null
@@ -1000,7 +1127,7 @@ function gradeEditor(g, i) {
     '</div></div>' +
     f('name', '等級名') +
     f('item', '景品名') +
-    f('balls', '配布球数') +
+    f('balls', '配布球数（球）') +
     (i && g.max !== null
       ? fieldInput('max', '距離（m 以内）', 0.05, 100, 0.01, i)
       : '') +
@@ -1029,9 +1156,9 @@ function gradeEditor(g, i) {
     '</select></label>' +
     f('limited', '個数を制限') +
     (g.limited
-      ? f('limit', '初期在庫') +
-        f('extra', '補充数') +
-        (g.removed ? f('removed', '減算数') : '')
+      ? f('limit', '初期在庫（個）') +
+        f('extra', '補充数（個）') +
+        (g.removed ? f('removed', '減算数（個）') : '')
       : '') +
     '<div class="row">' +
     btn('在庫を初期値に戻す', 'resetGrade(' + i + ')') +
@@ -1042,18 +1169,18 @@ function gradeEditor(g, i) {
     btn('一覧に戻る', 'toggleEditor(' + i + ')', 'backToList')
   )
 }
-function deleteGrade(i) {
+async function deleteGrade(i) {
   if (
-    !confirm(
-      '「' +
-        draft.grades[i].name +
-        '」の等級と在庫を削除しますか？ 過去の履歴は残ります。',
-    )
+    !(await askUser(
+      '「' + draft.grades[i].name + '」を削除しますか？',
+      'この等級と在庫を削除します。履歴は残ります。設定を保存すると取り消せません。',
+      '削除する',
+    ))
   )
     return
   const blocked = resizeOdds(draft, i, false)
   if (blocked) {
-    alert(
+    reportFailure(
       '「' +
         blocked +
         '」で他の等級がすべて固定されています。抽選確率の固定を解除してから削除してください。',
@@ -1069,13 +1196,13 @@ function deleteGrade(i) {
   editor = -1
   render(true)
 }
-function resetGrade(i) {
+async function resetGrade(i) {
   const g = draft.grades[i]
   if (
-    confirm(
-      '「' +
-        g.name +
-        '」の当選済み個数と補充・減算数を0に戻しますか？ 過去の履歴は残ります。',
+    await askUser(
+      '「' + g.name + '」の在庫を初期値に戻しますか？',
+      '当選済み個数と補充・減算数を0にします。履歴は残ります。設定を保存すると取り消せません。',
+      '初期値に戻す',
     )
   ) {
     Object.assign(g, { won: 0, extra: 0, removed: 0 })
@@ -1113,17 +1240,21 @@ let originalRows,
 async function saveInventory(next, rollback, refreshGame = false) {
   stockSaving = true
   render(true)
-  $('panel').inert = true
+  busy(true)
   try {
     await commit(next)
+    notify('在庫管理の変更を保存しました')
   } catch (e) {
     rollback()
     render(true)
-    alert(e.message)
+    savingError(e)
     return
   } finally {
     stockSaving = false
-    $('panel').inert = false
+    busy(false)
+    focusControl(
+      admin.querySelector('#stockPanel b') || admin.querySelector('nav .on'),
+    )
   }
   if (refreshGame && (state === 'empty') !== !config.grades.some(available)) {
     presentStart()
@@ -1163,11 +1294,15 @@ function resetAllWins() {
   )
 }
 
-function refillAll() {
+async function refillAll() {
   if (
     stockSaving ||
     cancelHold ||
-    !confirm('すべての景品を初期在庫数まで補充しますか？')
+    !(await askUser(
+      'すべての景品を初期在庫数まで補充しますか？',
+      '個数制限のある景品を一括で補充して保存します。当選済み個数と履歴は残ります。取り消せません。',
+      '補充する',
+    ))
   )
     return
   const next = structuredClone(config)
@@ -1184,7 +1319,7 @@ function refillAll() {
       saved.removed = 0
     }
   }
-  if (!prior.length) return
+  if (!prior.length) return notify('すべて無制限のため補充は不要です')
   saveInventory(
     next,
     () => {
@@ -1224,13 +1359,16 @@ function moveGrade(i, to) {
   )
   saveInventory(next, () => {
     draft.stockOrder = before
+  }).then(() => {
+    const grip = $('stock' + i)?.querySelector('.grip')
+    grip?.focus()
   })
 }
 
 function hold(e, i) {
   if (!e.isPrimary || e.button !== 0 || stockSaving || cancelHold) return
   const handle = e.currentTarget,
-    body = $('body'),
+    body = admin.scrollHeight > admin.clientHeight ? admin : $('body'),
     inventory = $('inventory')
   const rows = Array.from(inventory.querySelectorAll('.tier'))
   const source = handle.closest('.tier'),
@@ -1358,7 +1496,9 @@ function dates(owner) {
   return ['start', 'end']
     .map(
       (k, i) =>
-        '<div class="row">' +
+        '<div class="row dateRow" data-key="' +
+        k +
+        '">' +
         (i ? '終了日' : '開始日') +
         btn(obj[k] || '日付を選択', 'choose(' + owner + ",'" + k + "')") +
         btn('×', 'setDay(' + owner + ",'" + k + "','')") +
@@ -1371,6 +1511,9 @@ function setDay(obj, k, value) {
   obj[k] = value
   if (obj === draft) render(true)
   else report()
+  const target = admin.querySelector('.dateRow[data-key="' + k + '"] button')
+  if (cal.open || returnTargets.has(cal)) returnTargets.set(cal, target)
+  else focusControl(target)
 }
 function incorrect(obj, k, value) {
   return (
@@ -1391,14 +1534,20 @@ function choose(obj, k) {
   }
   drawCalendar()
   openSettingsDialog(cal)
+  cal.scrollTop = 0
+  cal.querySelector('.grid').scrollTop = 0
 }
 function drawCalendar() {
   const { obj, k, selected, date } = dateState,
     y = date.getFullYear(),
     m = date.getMonth(),
     today = dayKey(new Date())
+  const activeIndex = focusables(cal).indexOf(document.activeElement)
+  const gridScroll = cal.querySelector('.grid')?.scrollTop || 0
   let html =
-    '<div class="row">' +
+    '<h2 id="calendarTitle">' +
+    (k === 'start' ? '開始日' : '終了日') +
+    'を選択</h2><div class="row">' +
     btn('‹', 'month(-1)') +
     '<select aria-label="年" onchange="dateState.date.setFullYear(+this.value);drawCalendar()">' +
     Array.from(
@@ -1426,7 +1575,13 @@ function drawCalendar() {
   for (let i = 1; i <= new Date(y, m + 1, 0).getDate(); i++) {
     const v = dayKey(new Date(y, m, i))
     html +=
-      '<button ' +
+      '<button aria-label="' +
+      v +
+      ' ' +
+      '日月火水木金土'[new Date(y, m, i).getDay()] +
+      '曜日" aria-pressed="' +
+      (selected === v) +
+      '" ' +
       (incorrect(obj, k, v) ? 'disabled' : '') +
       ' class="' +
       (selected === v ? 'on' : today === v ? 'today' : '') +
@@ -1434,16 +1589,31 @@ function drawCalendar() {
       v +
       '\';drawCalendar()">' +
       i +
+      '<span>日（' +
+      '日月火水木金土'[new Date(y, m, i).getDay()] +
+      '）</span>' +
       '</button>'
   }
   cal.innerHTML =
     html +
-    '</div><div class="row">' +
+    '</div><p id="dayError" role="alert">' +
+    (obj.start && k === 'end'
+      ? obj.start + ' 以降が選べます'
+      : obj.end && k === 'start'
+        ? obj.end + ' 以前が選べます'
+        : '') +
+    '</p><div class="row">' +
     btn('今日', 'goToday()') +
     btn('クリア', "acceptDay('')") +
+    '</div><div class="row">' +
     btn('キャンセル', 'cal.close()') +
     btn('決定', 'acceptDay(dateState.selected)', 'primary') +
     '</div>'
+  cal.querySelector('button').setAttribute('aria-label', '前月')
+  cal.querySelector('[onclick="month(1)"]').setAttribute('aria-label', '翌月')
+  if (cal.open) cal.querySelector('.grid').scrollTop = gridScroll
+  if (cal.open && activeIndex >= 0)
+    focusControl(focusables(cal)[activeIndex] || cal.querySelector('button'))
 }
 function month(n) {
   dateState.date.setMonth(dateState.date.getMonth() + n)
@@ -1459,7 +1629,7 @@ function goToday() {
 function acceptDay(v) {
   const { obj, k } = dateState
   if (incorrect(obj, k, v)) {
-    alert('終了日は開始日以降を指定してください')
+    $('dayError').textContent = '終了日は開始日以降を指定してください'
     return
   }
   cal.close()
@@ -1513,6 +1683,7 @@ function reportGrade(name) {
     : esc(name)
 }
 function report() {
+  const back = rememberControl($('search'))
   reportPalette.clear()
   for (const r of logs) {
     if (Object.hasOwn(colors, r.color))
@@ -1558,9 +1729,9 @@ function report() {
       )
       .join('') +
     btn('絞り込み解除', 'filter={period:0};report()') +
-    '</div><div class="row"><input placeholder="景品名で検索" value="' +
+    '</div><div class="row"><label>景品名で検索<input type="search" value="' +
     esc(filter.word || '') +
-    '" oninput="filter.word=this.value;stats()">' +
+    '" oninput="filter.word=this.value;stats()"></label>' +
     btn('検索クリア', "filter.word='';report()") +
     '</div>' +
     '<div class="row">' +
@@ -1569,7 +1740,9 @@ function report() {
     btn('CSV出力', 'csv()') +
     '</div>'
   window.namesForFilter = names
+  enhanceChoices($('search'))
   stats()
+  back()
 }
 function sum(rows, f) {
   return rows.reduce((a, r) => a + f(r), 0)
@@ -1589,7 +1762,7 @@ function stats() {
   }
   const balls = (a) => sum(a, (r) => r.balls)
   $('data').innerHTML =
-    '<h3>検索結果 ' +
+    '<h3 role="status">検索結果 ' +
     n +
     ' 件</h3><p>累計参加 ' +
     n +
@@ -1631,6 +1804,10 @@ function stats() {
       )
       .join('<br>') +
     '<h3>チャレンジ履歴</h3><div id="entries"></div>'
+  if (!rows.length)
+    $('entries').textContent = logs.length
+      ? '条件に一致する履歴はありません（0件）'
+      : 'チャレンジ履歴はまだありません（0件）'
   more(0, rows)
 }
 function more(from, rows = filtered()) {
@@ -1736,24 +1913,31 @@ function backup() {
   )
 }
 async function replaceData(c, rows) {
+  busy(true)
   try {
     await commit(c, null, rows)
     admin.close()
+    notify('保存しました')
     syncAudio()
     presentStart()
   } catch (e) {
-    alert(e.message)
+    savingError(e)
+  } finally {
+    busy(false)
   }
 }
 async function restore(input) {
-  if (!input.files.length) return
+  if (!input.files.length || $('panel')?.inert) return
   if (shots.length) {
     input.value = ''
-    alert('プレイ終了後にバックアップを復元してください')
+    reportFailure('プレイ終了後にバックアップを復元してください')
     return
   }
   try {
-    const data = JSON.parse(await input.files[0].text())
+    const file = input.files[0]
+    input.disabled = true
+    const data = JSON.parse(await file.text())
+    input.disabled = false
     migrateCourses(data)
     if (
       data.version !== 1 ||
@@ -1771,25 +1955,48 @@ async function restore(input) {
       )
     )
       throw Error()
-    if (confirm('保存済み設定と全履歴を上書きしますか？')) {
+    if (
+      input.isConnected &&
+      admin.open &&
+      !$('panel').inert &&
+      (await askUser(
+        'バックアップを復元しますか？',
+        '端末の設定・PIN・在庫と全履歴をファイルの内容（履歴' +
+          data.logs.length +
+          '件）で上書きします。未保存の変更は失われ、取り消せません。',
+        '復元する',
+        'キャンセル',
+        input,
+      ))
+    ) {
       upgradePrizes(data)
       await replaceData(data.config, data.logs)
     }
   } catch {
-    alert('このバックアップは読み込めません')
+    input.disabled = false
+    reportFailure(
+      'このバックアップは読み込めません。保存したJSONファイルを選択してください。',
+    )
   }
   input.value = ''
 }
-function clearHistory() {
-  if (!confirm('全履歴と当選個数を消去します。未保存の変更も破棄しますか？'))
+async function clearHistory() {
+  if (
+    !(await askUser(
+      '履歴と当選個数をリセットしますか？',
+      '履歴' +
+        logs.length +
+        '件をすべて削除し、全等級の当選個数を0に戻します。未保存の変更も破棄します。取り消せません。',
+      'リセットする',
+    ))
+  )
     return
   const c = structuredClone(config)
   c.grades.forEach((g) => (g.won = 0))
   replaceData(c, [])
 }
 
-let previewWide = false,
-  listPreviewTimer
+let previewWide = false
 function startListSettings() {
   const slider = (key, title) =>
     `<label class="listScale" for="${key}">${title}
@@ -1807,7 +2014,7 @@ function startListSettings() {
         ${slider('startPortrait', '縦画面')}
         ${slider('startLandscape', '横画面')}
         <button type="button" onclick="resetListSizes()">標準サイズに戻す</button>
-        <small>画面に収まる範囲で拡大します。</small>
+        <small>文字は16px相当以上で表示します。</small>
       </div>
       <div><div id="listPreviewTitle"></div>
         <div id="listPreview"><div id="previewPrizes" class="awardList"></div></div>
@@ -1818,6 +2025,7 @@ function resetListSizes() {
   for (const key of ['startPortrait', 'startLandscape']) {
     draft[key] = 100
     $(key).value = '100'
+    $(key).dispatchEvent(new Event('refresh'))
   }
   previewStartList()
   validate()
@@ -1825,7 +2033,6 @@ function resetListSizes() {
 function previewStartList(key) {
   const preview = $('listPreview')
   if (!preview || !admin.open) return
-  clearInterval(listPreviewTimer)
   if (key) previewWide = key === 'startLandscape'
   $('listSettings').hidden = draft.startListVisible === false
   if ($('listSettings').hidden) return
@@ -1846,17 +2053,5 @@ function previewStartList(key) {
   if (seasonal(draft)) previewListLight(preview, previewWide)
   else preview.style.backgroundImage = 'url("' + src + '")'
   const list = $('previewPrizes')
-  const w = previewWide ? Math.max(W, H) : Math.min(W, H)
-  const h = previewWide ? Math.min(W, H) : Math.max(W, H)
-  const room =
-    previewWide === W > H && state === 'ready' ? startListArea().room : h * 0.55
-  list.style.transform = 'translate(-50%,-50%)'
-  const turn = fillStartList(list, draft, previewWide, w * 0.935, room)
-  if (turn)
-    listPreviewTimer = setInterval(() => {
-      if (!list.isConnected || !admin.open) clearInterval(listPreviewTimer)
-      else if (!document.hidden) turn()
-    }, 5000)
-  const ratio = Math.min(preview.clientWidth / w, preview.clientHeight / room)
-  list.style.transform = 'translate(-50%,-50%) scale(' + ratio + ')'
+  fillStartList(list, draft, previewWide)
 }
